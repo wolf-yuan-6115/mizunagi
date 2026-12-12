@@ -27,3 +27,6 @@ test:
     cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Debug
     cmake --build build/host
     ctest --test-dir build/host --output-on-failure
+
+flash flashloader image="build/firmware/mizunagi.bin":
+    python3 -B tools/flash.py {{quote(flashloader)}} {{quote(image)}}
