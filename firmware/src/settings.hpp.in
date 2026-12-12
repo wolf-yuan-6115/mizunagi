@@ -1,0 +1,16 @@
+#pragma once
+
+#include "descriptors.hpp"
+
+#cmakedefine01 MIZUNAGI_AMP_ENABLED
+#cmakedefine01 MIZUNAGI_JACK_ACTIVE_HIGH
+
+namespace mizunagi::settings {
+
+inline constexpr uac::Identity identity{@MIZUNAGI_USB_VID@, @MIZUNAGI_USB_PID@, @MIZUNAGI_USB_POWER_MA@};
+inline constexpr std::uint8_t rate_mask = @MIZUNAGI_RATE_MASK@;
+inline constexpr std::uint8_t loudest = @MIZUNAGI_MAX_VOLUME_CODE@;
+inline constexpr bool amp_enabled = MIZUNAGI_AMP_ENABLED;
+inline constexpr bool jack_active_high = MIZUNAGI_JACK_ACTIVE_HIGH;
+
+} // namespace mizunagi::settings

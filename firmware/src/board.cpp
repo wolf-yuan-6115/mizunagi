@@ -255,6 +255,10 @@ bool Board::start_sai(const Rate& rate, std::uint32_t session)
     active_session_.store(session, std::memory_order_relaxed);
     EDMA_ResetChannel(DMA0, audio_channel);
     EDMA_InstallTCD(DMA0, audio_channel, &audio_tcds[0]);
+    // Prime two zero frames before the first BCLK edge.
+    for (unsigned word = 0; word < 4; ++word) {
+        SAI1->TDR[0] = 0;
+    }
     __DSB();
     DMAMUX_EnableChannel(DMAMUX, audio_channel);
     EDMA_EnableChannelInterrupts(DMA0, audio_channel, kEDMA_ErrorInterruptEnable);
@@ -312,15 +316,15 @@ bool Board::amp_on(std::uint32_t interlock)
     return true;
 }
 
-void Board::invalidate_amp()
+void Board::revoke_amp_permission()
 {
-    amp_off();
     safety_generation_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Board::unsafe_stop()
 {
-    invalidate_amp();
+    amp_off();
+    revoke_amp_permission();
     silence();
     stop_sequence_.fetch_add(1, std::memory_order_relaxed);
 }

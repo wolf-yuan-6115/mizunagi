@@ -56,7 +56,7 @@ public:
 
     // IRQ entry points clear the amp in hardware before publishing state to the foreground.
     void unsafe_stop();
-    void invalidate_amp();
+    void revoke_amp_permission();
     std::uint32_t interlock() const;
     std::uint32_t stop_sequence() const;
     void audio_dma_complete();

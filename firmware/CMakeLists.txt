@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
-    add_executable(mizunagi_tests tests/core.cpp src/audio.cpp src/playback.cpp)
+    add_executable(mizunagi_tests tests/core.cpp src/audio.cpp src/descriptors.cpp src/playback.cpp)
     target_include_directories(mizunagi_tests PRIVATE src)
     target_compile_options(mizunagi_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
     add_test(NAME core COMMAND mizunagi_tests)
@@ -24,10 +24,16 @@ if(NOT EXISTS "${chip}/MIMXRT1011.h")
     message(FATAL_ERROR "Run just bootstrap to fetch the RT1010 SDK.")
 endif()
 
+include(cmake/settings.cmake)
+set(chapter9 "${sdk}/examples/usb_examples/usb_device_audio_speaker_lite/bm")
+set(osa "${sdk}/components/osa")
+
 add_executable(mizunagi.elf
     src/main.cpp
     src/audio.cpp
     src/board.cpp
+    src/descriptors.cpp
+    src/usb_audio.cpp
     src/playback.cpp
     src/startup.cpp
     src/flash_config.c
@@ -41,14 +47,22 @@ add_executable(mizunagi.elf
     "${drivers}/dmamux/fsl_dmamux.c"
     "${drivers}/lpi2c/fsl_lpi2c.c"
     "${drivers}/sai/fsl_sai.c"
+    "${usb}/device/usb_device_dci.c"
+    "${usb}/device/usb_device_ehci.c"
+    "${usb}/phy/usb_phy.c"
+    "${chapter9}/usb_device_ch9.c"
+    "${osa}/fsl_os_abstraction_bm.c"
+    "${sdk}/components/lists/fsl_component_generic_list.c"
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
-target_include_directories(mizunagi.elf PRIVATE src)
+target_include_directories(mizunagi.elf PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${chip}" "${chip}/drivers" "${rt}/periph"
     "${drivers}/common" "${sdk}/arch/arm/CMSIS/Core/Include"
     "${evk}/xip" "${evk}/common/clock"
     "${drivers}/edma" "${drivers}/dmamux" "${drivers}/lpi2c" "${drivers}/sai"
+    "${chapter9}" "${usb}/include" "${usb}/device" "${usb}/phy" "${osa}" "${osa}/config"
+    "${sdk}/components/lists"
 )
 target_compile_definitions(mizunagi.elf PRIVATE
     CPU_MIMXRT1011DAE5A I2C_RETRY_TIMES=20000U
@@ -56,8 +70,8 @@ target_compile_definitions(mizunagi.elf PRIVATE
     __START=Mizunagi_Start __STARTUP_CLEAR_BSS=1
 )
 target_compile_options(mizunagi.elf PRIVATE
-    -ffunction-sections -fdata-sections -Wall -Wextra
-    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions;-fno-rtti;-fno-threadsafe-statics;-fno-use-cxa-atexit>
+    -ffunction-sections -fdata-sections
+    $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-fno-exceptions;-fno-rtti;-fno-threadsafe-statics;-fno-use-cxa-atexit>
 )
 set(linker "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mizunagi.ld")
 set_target_properties(mizunagi.elf PROPERTIES LINK_DEPENDS "${linker}")

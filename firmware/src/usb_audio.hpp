@@ -1,0 +1,69 @@
+#pragma once
+
+#include "board.hpp"
+#include "descriptors.hpp"
+#include "usb_device_config.h"
+#include "usb.h"
+#include "usb_device.h"
+
+namespace mizunagi {
+
+class UsbAudio {
+public:
+    UsbAudio(Board& board, Volume& volume, uac::Identity identity, std::uint8_t rate_mask);
+
+    bool start();
+    void irq();
+    void sample_vbus();
+    bool awake() const;
+    PlaybackRequest request(bool plug_confirmed) const;
+    void local_volume_changed();
+
+    usb_status_t event(usb_device_handle handle, std::uint32_t event);
+    usb_status_t configure(unsigned config);
+    usb_status_t set_interface(unsigned interface, unsigned alt);
+    bool get_interface(unsigned interface, std::uint8_t& alt) const;
+    std::uint8_t configuration() const { return configured_; }
+    std::span<const std::uint8_t> descriptor(const usb_setup_struct_t& setup) const;
+    bool valid_write(const usb_setup_struct_t& setup) const;
+    bool write_control(const usb_setup_struct_t& setup, std::span<const std::uint8_t> data);
+    std::size_t read_control(const usb_setup_struct_t& setup, std::span<std::uint8_t, 98> buffer) const;
+
+private:
+    static usb_status_t out_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
+    static usb_status_t feedback_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
+    static usb_status_t status_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
+    usb_status_t init_endpoint(std::uint8_t address, unsigned bytes, unsigned type, unsigned interval,
+                               usb_device_endpoint_callback_t callback);
+    void close_stream();
+    void change_stream();
+    void measure_feedback();
+    void arm_out();
+    void arm_feedback();
+    void send_volume_notification();
+    void apply_vbus(bool valid);
+
+    Board& board_;
+    Volume& volume_;
+    const uac::Descriptors descriptors_;
+    std::uint8_t rate_mask_;
+    const Rate* rate_;
+    Feedback feedback_;
+    usb_device_handle handle_{};
+    std::uint32_t session_{1};
+    std::uint32_t feedback_value_{};
+    std::atomic<bool> volume_changed_{};
+    unsigned next_out_{};
+    bool high_speed_{};
+    bool resetting_{};
+    bool configured_{};
+    bool alternate_{};
+    bool suspended_{};
+    bool vbus_{};
+    bool measuring_{};
+    bool out_pending_{};
+    bool feedback_pending_{};
+    bool status_pending_{};
+};
+
+} // namespace mizunagi

@@ -96,13 +96,15 @@ std::uint32_t Feedback::sample(unsigned microframe, unsigned position, unsigned 
             }
             const auto fill_error = static_cast<int>(2 * block_frames_) - static_cast<int>(queued);
             fill_q8_ += (fill_error * 256 - fill_q8_) * static_cast<int>(elapsed) / 1024;
-        } else {
-            return static_cast<std::uint32_t>(measured_);
         }
+        if (elapsed != 0) {
+            last_microframe_ = microframe;
+            last_position_ = position;
+        }
+    } else {
+        last_microframe_ = microframe;
+        last_position_ = position;
     }
-
-    last_microframe_ = microframe;
-    last_position_ = position;
     have_sample_ = true;
     const auto bound = static_cast<std::int32_t>(nominal_ / 1000);
     const auto correction = std::clamp(fill_q8_ * 256 / 8000, -bound, bound);

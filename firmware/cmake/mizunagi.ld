@@ -64,6 +64,16 @@ SECTIONS
         __data_end__ = .;
     } > dtcm AT> flash
     __etext = LOADADDR(.data);
+    .dma (NOLOAD) : ALIGN(2048)
+    {
+        __dma_start__ = .;
+        *(NonCacheable .dma .dma.*)
+        /* The SDK Chapter 9 handlers DMA GET_STATUS and GET_INTERFACE from this word. */
+        . = ALIGN(32);
+        *(.bss.s_UsbDeviceStandardRx)
+        . = ALIGN(32);
+        __dma_end__ = .;
+    } > ocram
     .bss (NOLOAD) : ALIGN(8)
     {
         __bss_start__ = .;
@@ -71,13 +81,7 @@ SECTIONS
         . = ALIGN(8);
         __bss_end__ = .;
     } > dtcm
-    .dma (NOLOAD) : ALIGN(2048)
-    {
-        __dma_start__ = .;
-        *(NonCacheable .dma .dma.*)
-        . = ALIGN(32);
-        __dma_end__ = .;
-    } > ocram
+
 
     __StackTop = ORIGIN(dtcm) + LENGTH(dtcm);
     __StackLimit = __StackTop - 8K;
