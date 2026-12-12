@@ -1,0 +1,21 @@
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR cortex-m7)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+if(DEFINED ENV{ARM_GNU_ROOT})
+    set(arm_prefix "$ENV{ARM_GNU_ROOT}/bin/arm-none-eabi-")
+else()
+    set(arm_prefix arm-none-eabi-)
+endif()
+
+set(CMAKE_C_COMPILER "${arm_prefix}gcc")
+set(CMAKE_CXX_COMPILER "${arm_prefix}g++")
+set(CMAKE_ASM_COMPILER "${arm_prefix}gcc")
+set(CMAKE_OBJCOPY "${arm_prefix}objcopy")
+set(CMAKE_SIZE "${arm_prefix}size")
+
+set(cpu "-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard")
+set(CMAKE_C_FLAGS_INIT "${cpu}")
+set(CMAKE_CXX_FLAGS_INIT "${cpu}")
+set(CMAKE_ASM_FLAGS_INIT "${cpu}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${cpu}")

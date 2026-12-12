@@ -1,0 +1,31 @@
+"""Verify the binary layout that the RT1010 ROM sees."""
+
+from pathlib import Path
+from struct import unpack_from
+import sys
+
+
+def check(image: bytes) -> None:
+    base = 0x60000000
+    flash_size = 2 * 1024 * 1024
+    if not 0x2400 < len(image) <= flash_size:
+        raise ValueError("Image length is outside the XIP flash bounds")
+    if unpack_from("<I", image, 0x400)[0] != 0x42464346:
+        raise ValueError("Missing FlexSPI configuration block at 0x400")
+    if unpack_from("<I", image, 0x480)[0] != 0x08180403:
+        raise ValueError("FCB does not start with single-pad command 0x03")
+    header, entry, _, dcd, boot_data, self_address, csf, _ = unpack_from("<8I", image, 0x1000)
+    if (header, entry, dcd, self_address, csf) != (0x412000D1, base + 0x2000, 0, base + 0x1000, 0):
+        raise ValueError("Invalid RT1010 IVT at 0x1000")
+    if boot_data != base + 0x1020 or unpack_from("<3I", image, boot_data - base) != (base, flash_size, 0):
+        raise ValueError("Invalid Boot Data")
+    stack, reset = unpack_from("<2I", image, entry - base)
+    if stack != 0x20008000 or reset & 1 == 0 or not base + 0x2400 <= reset < base + len(image):
+        raise ValueError("Invalid Cortex-M reset vectors")
+
+
+if __name__ == "__main__":
+    try:
+        check(Path(sys.argv[1]).read_bytes())
+    except ValueError as error:
+        raise SystemExit(str(error)) from error

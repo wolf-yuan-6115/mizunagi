@@ -1,0 +1,29 @@
+set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+
+default:
+    @just --list
+
+bootstrap:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! -d .deps/sdk/.west ]]; then
+        west init -m https://github.com/nxp-mcuxpresso/mcuxsdk-manifests.git --mr v26.09.00 .deps/sdk
+    fi
+    cd .deps/sdk
+    test "$(git -C manifests rev-parse HEAD)" = 0a103dfa35e7d6ae1eabf516488259fb9b423075
+    west update --narrow core CMSIS mcu-sdk-examples mcu-sdk-components mcuxsdk-tool-data mcux-devices-rt usb mcu_bootloader
+
+build *cmake_args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    toolchain="$(pwd)/.deps/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
+    if [[ -z "${ARM_GNU_ROOT:-}" && -x "$toolchain/bin/arm-none-eabi-g++" ]]; then
+        export ARM_GNU_ROOT="$toolchain"
+    fi
+    cmake -S . -B build/firmware -G Ninja --toolchain cmake/arm-none-eabi.cmake -DCMAKE_BUILD_TYPE=MinSizeRel {{cmake_args}}
+    cmake --build build/firmware
+
+test:
+    cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Debug
+    cmake --build build/host
+    ctest --test-dir build/host --output-on-failure
