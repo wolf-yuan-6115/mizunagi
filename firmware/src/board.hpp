@@ -1,0 +1,88 @@
+#pragma once
+
+#include "playback.hpp"
+
+#include <optional>
+
+namespace mizunagi {
+
+class InterruptGuard {
+public:
+    InterruptGuard();
+    ~InterruptGuard();
+
+    InterruptGuard(const InterruptGuard&) = delete;
+    InterruptGuard& operator=(const InterruptGuard&) = delete;
+
+private:
+    std::uint32_t primask_;
+};
+
+struct Counters {
+    volatile std::uint32_t usb_packets{};
+    volatile std::uint32_t malformed_packets{};
+    volatile std::uint32_t overruns{};
+    volatile std::uint32_t underrun_blocks{};
+    volatile std::uint32_t stream_faults{};
+    volatile std::uint32_t usb_transfer_errors{};
+};
+
+extern Counters counters;
+
+class Board final : public PlaybackHardware {
+public:
+    Board(bool amp_enabled, bool jack_active_high);
+    void initialize();
+
+    static std::uint32_t milliseconds();
+    bool jack_inserted() const;
+    static bool button_pressed(unsigned pin);
+    static bool vbus_valid();
+
+    void output(Output signal, bool high) override;
+    bool dac_identified() override;
+    bool configure_dac() override;
+    bool mute(bool enabled) override;
+    bool bias_to_ground() override;
+    bool attenuation(std::uint8_t code) override;
+    bool start_sai(const Rate& rate, std::uint32_t session) override;
+    void stop_sai() override;
+    void silence() override;
+    bool locked() const override;
+    std::uint32_t lock_sequence() const override;
+    bool data_ready() const override;
+    void amp_off() override;
+    bool amp_on(std::uint32_t interlock) override;
+
+    // IRQ entry points clear the amp in hardware before publishing state to the foreground.
+    void unsafe_stop();
+    void invalidate_amp();
+    std::uint32_t interlock() const;
+    std::uint32_t stop_sequence() const;
+    void audio_dma_complete();
+    void audio_error();
+    void jack_edge();
+    void lock_edge();
+
+    void receive(std::uint32_t session, std::span<const std::byte> packet);
+    std::optional<unsigned> dma_position(std::uint32_t session) const;
+    unsigned queued_frames() const;
+
+private:
+    bool read_dac(std::uint8_t address, std::uint8_t& value);
+    bool write_dac(std::uint8_t address, std::uint8_t value);
+    bool dac_update(std::uint8_t address, std::uint8_t mask, std::uint8_t value);
+
+    bool amp_enabled_;
+    bool jack_active_high_;
+    std::atomic<std::uint32_t> active_session_{};
+    std::atomic<std::uint32_t> safety_generation_{};
+    std::atomic<std::uint32_t> stop_sequence_{};
+    std::atomic<std::uint32_t> lock_sequence_{};
+    std::atomic<bool> accepting_{};
+    std::atomic<bool> primed_{};
+    unsigned block_frames_{};
+    unsigned missed_blocks_{};
+};
+
+} // namespace mizunagi

@@ -1,0 +1,457 @@
+#include "board.hpp"
+
+#include "clock_config.h"
+#include "fsl_dmamux.h"
+#include "fsl_edma.h"
+#include "fsl_iomuxc.h"
+#include "fsl_lpi2c.h"
+#include "fsl_sai.h"
+
+#include <algorithm>
+
+namespace mizunagi {
+namespace {
+
+constexpr std::uint32_t amp_pin = 1u << 20;
+constexpr std::uint32_t jack_pin = 1u << 21;
+constexpr std::uint32_t lock_pin = 1u;
+constexpr unsigned audio_channel = 15; // Highest of the default fixed eDMA priorities.
+constexpr std::array output_pins{11u, 5u, 19u, 14u, 3u};
+constexpr unsigned dac_address = 0x48;
+
+alignas(32) __attribute__((section(".dma"))) PcmRing pcm;
+alignas(32) __attribute__((section(".dma"))) std::array<StereoFrame, max_block_frames> pcm_blocks[2];
+alignas(32) __attribute__((section(".dma"))) edma_tcd_t audio_tcds[2];
+std::atomic<std::uint32_t> ticks;
+Board* board_instance;
+
+void gpio_write(unsigned bit, bool high)
+{
+    if (high) {
+        GPIO1->DR_SET = 1u << bit;
+    } else {
+        GPIO1->DR_CLEAR = 1u << bit;
+    }
+}
+
+void i2s_pins(bool enabled)
+{
+    if (enabled) {
+        constexpr auto drive = IOMUXC_SW_PAD_CTL_PAD_DSE(4) | IOMUXC_SW_PAD_CTL_PAD_SPEED(2) |
+                               IOMUXC_SW_PAD_CTL_PAD_SRE(1);
+        IOMUXC_SetPinConfig(IOMUXC_GPIO_06_SAI1_TX_BCLK, drive);
+        IOMUXC_SetPinConfig(IOMUXC_GPIO_07_SAI1_TX_SYNC, drive);
+        IOMUXC_SetPinConfig(IOMUXC_GPIO_04_SAI1_TX_DATA00, drive);
+        IOMUXC_SetPinMux(IOMUXC_GPIO_06_SAI1_TX_BCLK, 0);
+        IOMUXC_SetPinMux(IOMUXC_GPIO_07_SAI1_TX_SYNC, 0);
+        IOMUXC_SetPinMux(IOMUXC_GPIO_04_SAI1_TX_DATA00, 0);
+    } else {
+        GPIO1->DR_CLEAR = (1u << 6) | (1u << 7) | (1u << 4);
+        IOMUXC_SetPinMux(IOMUXC_GPIO_06_GPIOMUX_IO06, 0);
+        IOMUXC_SetPinMux(IOMUXC_GPIO_07_GPIOMUX_IO07, 0);
+        IOMUXC_SetPinMux(IOMUXC_GPIO_04_GPIOMUX_IO04, 0);
+    }
+}
+
+bool lock_audio_pll(const Rate& rate)
+{
+    CCM_ANALOG->PLL_AUDIO = CCM_ANALOG_PLL_AUDIO_POWERDOWN_MASK | CCM_ANALOG_PLL_AUDIO_BYPASS_MASK;
+    CCM_ANALOG->PLL_AUDIO_NUM = rate.family_441 ? 105600 : 768000;
+    CCM_ANALOG->PLL_AUDIO_DENOM = 1000000;
+    CCM_ANALOG->MISC2_CLR = CCM_ANALOG_MISC2_AUDIO_DIV_MSB_MASK | CCM_ANALOG_MISC2_AUDIO_DIV_LSB_MASK;
+    CCM_ANALOG->PLL_AUDIO = CCM_ANALOG_PLL_AUDIO_ENABLE_MASK | CCM_ANALOG_PLL_AUDIO_BYPASS_MASK |
+                            CCM_ANALOG_PLL_AUDIO_DIV_SELECT(rate.family_441 ? 30 : 32) |
+                            CCM_ANALOG_PLL_AUDIO_POST_DIV_SELECT(2);
+    const auto start = Board::milliseconds();
+    while ((CCM_ANALOG->PLL_AUDIO & CCM_ANALOG_PLL_AUDIO_LOCK_MASK) == 0) {
+        if (Board::milliseconds() - start >= 5) {
+            CLOCK_DeinitAudioPll();
+            return false;
+        }
+    }
+    CCM_ANALOG->PLL_AUDIO_CLR = CCM_ANALOG_PLL_AUDIO_BYPASS_MASK;
+    return true;
+}
+
+bool dac_transfer(std::uint8_t address, lpi2c_direction_t direction, std::uint8_t& value)
+{
+    lpi2c_master_transfer_t transfer{};
+    transfer.slaveAddress = dac_address;
+    transfer.direction = direction;
+    transfer.subaddress = address;
+    transfer.subaddressSize = 1;
+    transfer.data = &value;
+    transfer.dataSize = 1;
+    return LPI2C_MasterTransferBlocking(LPI2C1, &transfer) == kStatus_Success;
+}
+
+} // namespace
+
+Counters counters;
+
+InterruptGuard::InterruptGuard() : primask_(__get_PRIMASK()) { __disable_irq(); }
+InterruptGuard::~InterruptGuard() { __set_PRIMASK(primask_); }
+
+Board::Board(bool amp_enabled, bool jack_active_high)
+    : amp_enabled_(amp_enabled), jack_active_high_(jack_active_high)
+{
+}
+
+void Board::initialize()
+{
+    board_instance = this;
+    BOARD_BootClockRUN_400M();
+    SysTick_Config(SystemCoreClock / 1000);
+
+    constexpr auto open_drain = IOMUXC_SW_PAD_CTL_PAD_ODE(1) | IOMUXC_SW_PAD_CTL_PAD_DSE(3);
+    IOMUXC_SetPinConfig(IOMUXC_GPIO_02_LPI2C1_SCL, open_drain);
+    IOMUXC_SetPinConfig(IOMUXC_GPIO_01_LPI2C1_SDA, open_drain);
+    IOMUXC_SetPinMux(IOMUXC_GPIO_02_LPI2C1_SCL, 1);
+    IOMUXC_SetPinMux(IOMUXC_GPIO_01_LPI2C1_SDA, 1);
+    CLOCK_SetMux(kCLOCK_Lpi2cMux, 1); // 24 MHz crystal
+    CLOCK_SetDiv(kCLOCK_Lpi2cDiv, 0);
+
+    edma_config_t dma_config{};
+    EDMA_GetDefaultConfig(&dma_config);
+    EDMA_Init(DMA0, &dma_config);
+    DMAMUX_Init(DMAMUX);
+    DMAMUX_SetSource(DMAMUX, audio_channel, kDmaRequestMuxSai1Tx);
+    NVIC_SetPriority(DMA15_IRQn, 2);
+    NVIC_EnableIRQ(DMA15_IRQn);
+    NVIC_SetPriority(DMA_ERROR_IRQn, 1);
+    NVIC_EnableIRQ(DMA_ERROR_IRQn);
+    NVIC_SetPriority(SAI1_IRQn, 1);
+    NVIC_EnableIRQ(SAI1_IRQn);
+
+    GPIO1->EDGE_SEL = GPIO1->EDGE_SEL | jack_pin | lock_pin;
+    GPIO1->ISR = jack_pin | lock_pin;
+    GPIO1->IMR = GPIO1->IMR | jack_pin | lock_pin;
+    NVIC_SetPriority(GPIO1_Combined_0_15_IRQn, 0);
+    NVIC_SetPriority(GPIO1_Combined_16_31_IRQn, 0);
+    NVIC_EnableIRQ(GPIO1_Combined_0_15_IRQn);
+    NVIC_EnableIRQ(GPIO1_Combined_16_31_IRQn);
+}
+
+std::uint32_t Board::milliseconds()
+{
+    return ticks.load(std::memory_order_relaxed);
+}
+
+bool Board::jack_inserted() const
+{
+    return ((GPIO1->PSR & jack_pin) != 0) == jack_active_high_;
+}
+
+bool Board::button_pressed(unsigned pin)
+{
+    return (GPIO1->PSR & (1u << pin)) == 0;
+}
+
+bool Board::vbus_valid()
+{
+    return (USB_ANALOG->INSTANCE[0].VBUS_DETECT_STAT & USB_ANALOG_VBUS_DETECT_STAT_VBUS_VALID_MASK) != 0;
+}
+
+void Board::output(Output signal, bool high)
+{
+    if (signal == Output::reset) {
+        if (high) {
+            lpi2c_master_config_t config{};
+            LPI2C_MasterGetDefaultConfig(&config);
+            config.baudRate_Hz = 100000;
+            config.pinLowTimeout_ns = 1500000;
+            LPI2C_MasterInit(LPI2C1, &config, 24000000);
+        } else {
+            CLOCK_EnableClock(kCLOCK_Lpi2c1);
+            LPI2C_MasterDeinit(LPI2C1);
+        }
+    }
+    gpio_write(output_pins[static_cast<unsigned>(signal)], high);
+}
+
+bool Board::read_dac(std::uint8_t address, std::uint8_t& value)
+{
+    return dac_transfer(address, kLPI2C_Read, value);
+}
+
+bool Board::write_dac(std::uint8_t address, std::uint8_t value)
+{
+    if (dac_transfer(address, kLPI2C_Write, value)) {
+        return true;
+    }
+    amp_off();
+    return false;
+}
+
+bool Board::dac_update(std::uint8_t address, std::uint8_t mask, std::uint8_t value)
+{
+    std::uint8_t previous{};
+    if (!read_dac(address, previous)) {
+        amp_off();
+        return false;
+    }
+    return write_dac(address, static_cast<std::uint8_t>((previous & ~mask) | (value & mask)));
+}
+
+bool Board::dac_identified()
+{
+    std::uint8_t value{};
+    return read_dac(0x40, value) && (value & 0x1c) == 0x10;
+}
+
+bool Board::configure_dac()
+{
+    return mute(true) && write_dac(0x01, 0x80);
+}
+
+bool Board::mute(bool enabled)
+{
+    return dac_update(0x07, 0x03, enabled ? 0x03 : 0);
+}
+
+bool Board::bias_to_ground()
+{
+    return dac_update(0x0e, 0x80, 0);
+}
+
+bool Board::attenuation(std::uint8_t code)
+{
+    return write_dac(0x0f, code) && write_dac(0x10, code);
+}
+
+bool Board::start_sai(const Rate& rate, std::uint32_t session)
+{
+    if (!lock_audio_pll(rate)) {
+        return false;
+    }
+
+    CLOCK_SetMux(kCLOCK_Sai1Mux, 2); // PLL4
+    CLOCK_SetDiv(kCLOCK_Sai1PreDiv, 3);
+    CLOCK_SetDiv(kCLOCK_Sai1Div, 1);
+    SAI_Init(SAI1);
+    sai_transceiver_t tx{};
+    SAI_GetClassicI2SConfig(&tx, kSAI_WordWidth32bits, kSAI_Stereo, kSAI_Channel0Mask);
+    tx.fifo.fifoWatermark = 4;
+    SAI_TxSetConfig(SAI1, &tx);
+    SAI1->TCR2 = (SAI1->TCR2 & ~I2S_TCR2_DIV_MASK) | I2S_TCR2_DIV(rate.bit_clock_divider / 2 - 1);
+
+    const unsigned frames = rate.block_frames();
+    for (unsigned i = 0; i < 2; ++i) {
+        pcm_blocks[i].fill({});
+        EDMA_TcdReset(&audio_tcds[i]);
+        edma_transfer_config_t transfer{};
+        EDMA_PrepareTransfer(&transfer, pcm_blocks[i].data(), 4,
+                             reinterpret_cast<void*>(SAI_TxGetDataRegisterAddress(SAI1, 0)),
+                             4, 4, frames * sizeof(StereoFrame), kEDMA_MemoryToPeripheral);
+        EDMA_TcdSetTransferConfig(&audio_tcds[i], &transfer, &audio_tcds[1 - i]);
+        EDMA_TcdEnableInterrupts(&audio_tcds[i], kEDMA_MajorInterruptEnable);
+    }
+
+    InterruptGuard guard;
+    pcm.reset();
+    block_frames_ = frames;
+    missed_blocks_ = 0;
+    primed_.store(false, std::memory_order_relaxed);
+    active_session_.store(session, std::memory_order_relaxed);
+    EDMA_ResetChannel(DMA0, audio_channel);
+    EDMA_InstallTCD(DMA0, audio_channel, &audio_tcds[0]);
+    __DSB();
+    DMAMUX_EnableChannel(DMAMUX, audio_channel);
+    EDMA_EnableChannelInterrupts(DMA0, audio_channel, kEDMA_ErrorInterruptEnable);
+    EDMA_EnableChannelRequest(DMA0, audio_channel);
+    SAI_TxEnableDMA(SAI1, kSAI_FIFORequestDMAEnable, true);
+    i2s_pins(true);
+    SAI_TxEnable(SAI1, true);
+    SAI_TxEnableInterrupts(SAI1, kSAI_FIFOErrorInterruptEnable);
+    accepting_.store(true, std::memory_order_release);
+    return true;
+}
+
+void Board::stop_sai()
+{
+    InterruptGuard guard;
+    silence();
+    if (block_frames_ == 0) {
+        return;
+    }
+    i2s_pins(false);
+    SAI1->TCSR = 0;
+    DMAMUX_DisableChannel(DMAMUX, audio_channel);
+    EDMA_DisableChannelRequest(DMA0, audio_channel);
+    EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_InterruptFlag | kEDMA_ErrorFlag);
+    NVIC_ClearPendingIRQ(DMA15_IRQn);
+    NVIC_ClearPendingIRQ(SAI1_IRQn);
+    SAI_Deinit(SAI1);
+    CLOCK_DeinitAudioPll();
+    block_frames_ = 0;
+    pcm.reset();
+}
+
+void Board::silence()
+{
+    accepting_.store(false, std::memory_order_release);
+    primed_.store(false, std::memory_order_release);
+}
+
+bool Board::locked() const { return (GPIO1->PSR & lock_pin) != 0; }
+std::uint32_t Board::lock_sequence() const { return lock_sequence_.load(std::memory_order_relaxed); }
+bool Board::data_ready() const { return primed_.load(std::memory_order_acquire); }
+
+void Board::amp_off()
+{
+    GPIO1->DR_CLEAR = amp_pin;
+}
+
+bool Board::amp_on(std::uint32_t interlock)
+{
+    InterruptGuard guard;
+    if (!amp_enabled_ || interlock != this->interlock() || !vbus_valid() || !jack_inserted() || !locked()) {
+        return false;
+    }
+    GPIO1->DR_SET = amp_pin;
+    return true;
+}
+
+void Board::invalidate_amp()
+{
+    amp_off();
+    safety_generation_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void Board::unsafe_stop()
+{
+    invalidate_amp();
+    silence();
+    stop_sequence_.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::uint32_t Board::interlock() const { return safety_generation_.load(std::memory_order_relaxed); }
+std::uint32_t Board::stop_sequence() const { return stop_sequence_.load(std::memory_order_relaxed); }
+
+void Board::audio_dma_complete()
+{
+    EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_InterruptFlag);
+    if (block_frames_ == 0) {
+        return;
+    }
+
+    // The hardware has loaded the linked TCD. Refill the block it just left.
+    const unsigned finished =
+        static_cast<std::uint32_t>(DMA0->TCD[audio_channel].DLAST_SGA) ==
+            reinterpret_cast<std::uintptr_t>(&audio_tcds[1]) ? 1 : 0;
+    auto block = std::span{pcm_blocks[finished]}.first(block_frames_);
+    if (!accepting_.load(std::memory_order_acquire) || (!data_ready() && pcm.size() < 3 * block_frames_)) {
+        std::ranges::fill(block, StereoFrame{});
+    } else {
+        primed_.store(true, std::memory_order_release);
+        if (pcm.read(block) != block.size()) {
+            counters.underrun_blocks = counters.underrun_blocks + 1;
+            if (++missed_blocks_ >= 2) {
+                audio_error();
+            }
+        } else {
+            missed_blocks_ = 0;
+        }
+    }
+    __DSB();
+}
+
+void Board::audio_error()
+{
+    unsafe_stop();
+    counters.stream_faults = counters.stream_faults + 1;
+}
+
+void Board::jack_edge()
+{
+    if (amp_enabled_ && (!jack_inserted() || (GPIO1->DR & amp_pin))) {
+        unsafe_stop();
+    }
+}
+
+void Board::lock_edge()
+{
+    lock_sequence_.fetch_add(1, std::memory_order_relaxed);
+    // Any edge while the amp is requested invalidates the lock qualification.
+    if (GPIO1->DR & amp_pin) {
+        audio_error();
+    }
+}
+
+void Board::receive(std::uint32_t session, std::span<const std::byte> packet)
+{
+    if (accepting_.load(std::memory_order_acquire) && active_session_.load(std::memory_order_relaxed) == session) {
+        if (!pcm.write(packet)) {
+            counters.overruns = counters.overruns + 1;
+        }
+    }
+}
+
+std::optional<unsigned> Board::dma_position(std::uint32_t session) const
+{
+    if (!accepting_.load(std::memory_order_acquire) || active_session_.load(std::memory_order_relaxed) != session) {
+        return std::nullopt;
+    }
+    const auto address = DMA0->TCD[audio_channel].SADDR;
+    const auto base = reinterpret_cast<std::uintptr_t>(pcm_blocks);
+    const auto offset = address - base;
+    const auto block = offset / sizeof(pcm_blocks[0]);
+    if (address < base || block >= 2) {
+        return std::nullopt;
+    }
+    const auto frame = (offset % sizeof(pcm_blocks[0])) / sizeof(StereoFrame);
+    return (block * block_frames_ + frame) % (2 * block_frames_);
+}
+
+unsigned Board::queued_frames() const { return pcm.size(); }
+
+extern "C" void SysTick_Handler()
+{
+    ticks.fetch_add(1, std::memory_order_relaxed);
+}
+
+extern "C" void DMA15_IRQHandler()
+{
+    board_instance->audio_dma_complete();
+}
+
+extern "C" void DMA_ERROR_IRQHandler()
+{
+    if (DMA0->ERR & (1u << audio_channel)) {
+        EDMA_DisableChannelRequest(DMA0, audio_channel);
+        EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_ErrorFlag);
+        board_instance->audio_error();
+    }
+}
+
+extern "C" void SAI1_IRQHandler()
+{
+    if (SAI1->TCSR & I2S_TCSR_FEF_MASK) {
+        SAI_TxDisableInterrupts(SAI1, kSAI_FIFOErrorInterruptEnable);
+        SAI_TxClearStatusFlags(SAI1, kSAI_FIFOErrorFlag);
+        board_instance->audio_error();
+    }
+}
+
+extern "C" void GPIO1_Combined_0_15_IRQHandler()
+{
+    GPIO1->ISR = lock_pin;
+    board_instance->lock_edge();
+}
+
+extern "C" void GPIO1_Combined_16_31_IRQHandler()
+{
+    GPIO1->ISR = jack_pin;
+    board_instance->jack_edge();
+}
+
+extern "C" [[noreturn]] void HardFault_Handler()
+{
+    GPIO1->DR_CLEAR = amp_pin;
+    __disable_irq();
+    for (;;) {
+        __WFI();
+    }
+}
+
+} // namespace mizunagi

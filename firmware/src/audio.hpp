@@ -1,0 +1,114 @@
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+namespace mizunagi {
+
+struct Rate {
+    std::uint32_t hz;
+    bool family_441;
+    unsigned bit_clock_divider;
+
+    constexpr unsigned block_frames() const { return (hz + 999) / 1000; }
+    constexpr unsigned packet_bytes() const { return ((hz + 7999) / 8000 + 1) * 8; }
+};
+
+inline constexpr std::array rates{
+    Rate{44100, true, 32}, Rate{48000, false, 32}, Rate{88200, true, 16},
+    Rate{96000, false, 16}, Rate{176400, true, 8}, Rate{192000, false, 8},
+    Rate{352800, true, 4}, Rate{384000, false, 4},
+};
+inline constexpr unsigned max_packet_bytes = rates.back().packet_bytes();
+inline constexpr unsigned max_block_frames = rates.back().block_frames();
+
+constexpr const Rate* find_rate(std::uint32_t hz)
+{
+    for (const auto& rate : rates) {
+        if (rate.hz == hz) {
+            return &rate;
+        }
+    }
+    return nullptr;
+}
+
+struct StereoFrame {
+    std::int32_t left;
+    std::int32_t right;
+};
+
+static_assert(sizeof(StereoFrame) == 8);
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+
+class PcmRing {
+public:
+    static constexpr unsigned capacity = 2048;
+
+    // USB produces whole packets. DMA consumes whole frames, including at wrap.
+    bool write(std::span<const std::byte> packet);
+    unsigned read(std::span<StereoFrame> output);
+    unsigned size() const;
+    void reset(); // Both interrupts must be quiescent.
+
+private:
+    std::array<StereoFrame, capacity> frames_{};
+    std::atomic<std::uint32_t> read_{};
+    std::atomic<std::uint32_t> write_{};
+};
+
+class Feedback {
+public:
+    static constexpr std::uint32_t nominal(std::uint32_t rate)
+    {
+        return static_cast<std::uint32_t>((std::uint64_t{rate} * 65536 + 4000) / 8000);
+    }
+
+    void reset(const Rate& rate);
+    // 'position' is the DMA position in stereo frames across its two cyclic blocks.
+    std::uint32_t sample(unsigned microframe, unsigned position, unsigned queued);
+
+private:
+    unsigned block_frames_{};
+    std::uint32_t nominal_{};
+    std::int32_t measured_{};
+    std::int32_t fill_q8_{};
+    unsigned last_microframe_{};
+    unsigned last_position_{};
+    unsigned elapsed_microframes_{};
+    unsigned elapsed_samples_{};
+    bool have_sample_{};
+};
+
+inline constexpr std::uint8_t startup_attenuation = 120;
+inline constexpr int db_step = 128; // USB volume is signed in units of 1/256 dB.
+
+std::uint8_t usb_attenuation(std::int16_t volume, std::uint8_t loudest);
+std::uint8_t volume_bar(std::uint8_t attenuation, std::uint8_t loudest);
+std::array<std::uint32_t, 10 * 24 * 5> led_waveform(std::uint8_t lit, std::uint32_t pin);
+
+class Volume {
+public:
+    explicit Volume(std::uint8_t loudest) : loudest_(loudest)
+    {
+        set_usb_volume(-startup_attenuation * db_step);
+    }
+
+    std::uint8_t attenuation() const { return attenuation_.load(std::memory_order_relaxed); }
+    std::int16_t usb_volume() const { return -attenuation() * db_step; }
+    std::int16_t usb_maximum() const { return -loudest_ * db_step; }
+    std::uint8_t bar() const { return muted() ? 0 : volume_bar(attenuation(), loudest_); }
+    bool muted() const { return muted_.load(std::memory_order_relaxed); }
+    void set_mute(bool mute) { muted_.store(mute, std::memory_order_relaxed); }
+    void set_usb_volume(std::int16_t value);
+    bool step(bool louder);
+
+private:
+    std::uint8_t loudest_;
+    std::atomic<std::uint32_t> attenuation_{};
+    std::atomic<bool> muted_{};
+};
+
+} // namespace mizunagi

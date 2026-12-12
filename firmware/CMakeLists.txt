@@ -7,6 +7,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
+    add_executable(mizunagi_tests tests/core.cpp src/audio.cpp src/playback.cpp)
+    target_include_directories(mizunagi_tests PRIVATE src)
+    target_compile_options(mizunagi_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    add_test(NAME core COMMAND mizunagi_tests)
     return()
 endif()
 
@@ -22,20 +26,32 @@ endif()
 
 add_executable(mizunagi.elf
     src/main.cpp
+    src/audio.cpp
+    src/board.cpp
+    src/playback.cpp
     src/startup.cpp
     src/flash_config.c
     "${chip}/gcc/startup_MIMXRT1011.S"
     "${chip}/system_MIMXRT1011.c"
+    "${chip}/drivers/fsl_clock.c"
+    "${evk}/common/clock/clock_config.c"
+    "${drivers}/common/fsl_common.c"
+    "${drivers}/common/fsl_common_arm.c"
+    "${drivers}/edma/fsl_edma.c"
+    "${drivers}/dmamux/fsl_dmamux.c"
+    "${drivers}/lpi2c/fsl_lpi2c.c"
+    "${drivers}/sai/fsl_sai.c"
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
 target_include_directories(mizunagi.elf PRIVATE src)
 target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${chip}" "${chip}/drivers" "${rt}/periph"
     "${drivers}/common" "${sdk}/arch/arm/CMSIS/Core/Include"
-    "${evk}/xip"
+    "${evk}/xip" "${evk}/common/clock"
+    "${drivers}/edma" "${drivers}/dmamux" "${drivers}/lpi2c" "${drivers}/sai"
 )
 target_compile_definitions(mizunagi.elf PRIVATE
-    CPU_MIMXRT1011DAE5A
+    CPU_MIMXRT1011DAE5A I2C_RETRY_TIMES=20000U
     XIP_EXTERNAL_FLASH=1 XIP_BOOT_HEADER_ENABLE=1 BOARD_FLASH_SIZE=0x200000U
     __START=Mizunagi_Start __STARTUP_CLEAR_BSS=1
 )
