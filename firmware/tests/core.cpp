@@ -67,7 +67,7 @@ void controls_test()
     assert(volume.usb_volume() == -60 * 256);
     assert(volume.usb_maximum() == -20 * 256);
     volume.set_usb_volume(-63 * 256);
-    assert(volume.attenuation() == 126);
+    assert(volume.attenuation() == 126 && volume.startup_code() == 126);
     assert(volume.step(true) && volume.usb_volume() == -62 * 256);
     volume.set_usb_volume(0);
     assert(volume.attenuation() == 40 && !volume.step(true) && volume.bar() == 10);
@@ -166,7 +166,7 @@ public:
     bool configure_dac() override { return true; }
     bool mute(bool enabled) override { muted = enabled; return true; }
     bool bias_to_ground() override { ++bias_commands; return true; }
-    bool attenuation(std::uint8_t) override { return true; }
+    bool attenuation(std::uint8_t code) override { last_attenuation = code; return true; }
     bool start_sai(const Rate& rate, std::uint32_t) override { running_rate = rate.hz; return true; }
     void stop_sai() override { running_rate = 0; }
     void silence() override {}
@@ -177,7 +177,7 @@ public:
     bool amp_on(std::uint32_t) override { amp = true; return true; }
 
     std::vector<unsigned> events;
-    unsigned running_rate{}, bias_commands{}, lock_edges{};
+    unsigned running_rate{}, bias_commands{}, lock_edges{}, last_attenuation{};
     bool amp{}, muted{true}, lock{true}, identified{true};
 };
 
@@ -195,9 +195,10 @@ void playback_test()
     assert(hw.running_rate == 48000 && hw.muted);
     playback.service(155, request);
     assert(hw.amp && hw.muted);
+    volume.set_usb_volume(-80 * 256);
     playback.service(190, request);
     playback.service(191, request);
-    assert(hw.amp && !hw.muted);
+    assert(hw.amp && !hw.muted && hw.last_attenuation == 160);
 
     request.rate = find_rate(384000);
     ++request.session;
@@ -230,7 +231,7 @@ void playback_test()
 
 void fault_and_bench_test()
 {
-    Volume volume(120);
+    Volume volume(160);
     FakeBoard hw;
     hw.identified = false;
     Playback playback(hw, volume, false);
@@ -244,7 +245,7 @@ void fault_and_bench_test()
     for (unsigned ms = 300; ms < 550; ++ms) {
         playback.service(ms, request);
     }
-    assert(!hw.amp && hw.running_rate == 48000 && !hw.muted);
+    assert(!hw.amp && hw.running_rate == 48000 && !hw.muted && hw.last_attenuation == 160);
 }
 
 } // namespace

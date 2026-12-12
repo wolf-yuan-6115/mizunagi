@@ -95,6 +95,7 @@ public:
         set_usb_volume(-startup_attenuation * db_step);
     }
 
+    std::uint8_t startup_code() const;
     std::uint8_t attenuation() const { return attenuation_.load(std::memory_order_relaxed); }
     std::int16_t usb_volume() const { return -attenuation() * db_step; }
     std::int16_t usb_maximum() const { return -loudest_ * db_step; }

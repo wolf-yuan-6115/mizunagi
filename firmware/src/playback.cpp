@@ -35,8 +35,8 @@ void Playback::restart_sai(std::uint32_t now, const PlaybackRequest& request)
     rate_ = request.rate;
     session_ = request.session;
     muted_ = true;
-    applied_attenuation_ = startup_attenuation;
-    if (!hw_.attenuation(startup_attenuation) || !hw_.start_sai(*rate_, session_)) {
+    applied_attenuation_ = volume_.startup_code();
+    if (!hw_.attenuation(applied_attenuation_) || !hw_.start_sai(*rate_, session_)) {
         fault(now);
         return;
     }
@@ -167,6 +167,14 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
         if (!hw_.locked()) {
             fault(now);
         } else if (reached(now, deadline_)) {
+            const auto startup = volume_.startup_code();
+            if (startup > applied_attenuation_) {
+                if (!hw_.attenuation(startup)) {
+                    fault(now);
+                    break;
+                }
+                applied_attenuation_ = startup;
+            }
             ramp_at_ = now;
             state_ = State::running;
         }

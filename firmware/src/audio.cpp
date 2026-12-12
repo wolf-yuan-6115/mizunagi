@@ -124,6 +124,11 @@ std::uint8_t volume_bar(std::uint8_t attenuation, std::uint8_t loudest)
     return range == 0 ? 0 : static_cast<std::uint8_t>((10 * level + range - 1) / range);
 }
 
+std::uint8_t Volume::startup_code() const
+{
+    return std::max(startup_attenuation, attenuation());
+}
+
 void Volume::set_usb_volume(std::int16_t value)
 {
     attenuation_.store(usb_attenuation(value, loudest_), std::memory_order_relaxed);
