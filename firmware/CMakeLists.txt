@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
-    add_executable(mizunagi_tests tests/core.cpp src/audio.cpp src/descriptors.cpp src/playback.cpp)
+    add_executable(mizunagi_tests tests/core.cpp src/audio.cpp src/controls.cpp src/descriptors.cpp src/playback.cpp)
     target_include_directories(mizunagi_tests PRIVATE src)
     target_compile_options(mizunagi_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
     add_test(NAME core COMMAND mizunagi_tests)
@@ -32,6 +32,8 @@ add_executable(mizunagi.elf
     src/main.cpp
     src/audio.cpp
     src/board.cpp
+    src/controls.cpp
+    src/led.cpp
     src/descriptors.cpp
     src/usb_audio.cpp
     src/playback.cpp
@@ -46,6 +48,7 @@ add_executable(mizunagi.elf
     "${drivers}/edma/fsl_edma.c"
     "${drivers}/dmamux/fsl_dmamux.c"
     "${drivers}/lpi2c/fsl_lpi2c.c"
+    "${drivers}/pit/fsl_pit.c"
     "${drivers}/sai/fsl_sai.c"
     "${usb}/device/usb_device_dci.c"
     "${usb}/device/usb_device_ehci.c"
@@ -60,7 +63,7 @@ target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${chip}" "${chip}/drivers" "${rt}/periph"
     "${drivers}/common" "${sdk}/arch/arm/CMSIS/Core/Include"
     "${evk}/xip" "${evk}/common/clock"
-    "${drivers}/edma" "${drivers}/dmamux" "${drivers}/lpi2c" "${drivers}/sai"
+    "${drivers}/edma" "${drivers}/dmamux" "${drivers}/lpi2c" "${drivers}/sai" "${drivers}/pit"
     "${chapter9}" "${usb}/include" "${usb}/device" "${usb}/phy" "${osa}" "${osa}/config"
     "${sdk}/components/lists"
 )

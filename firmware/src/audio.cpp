@@ -144,20 +144,4 @@ bool Volume::step(bool louder)
     }
 }
 
-std::array<std::uint32_t, 10 * 24 * 5> led_waveform(std::uint8_t lit, std::uint32_t pin)
-{
-    // The GPIO starts high and is inverted at the LED. Toggle at the start
-    // of every symbol and at 250 ns (zero) or 750 ns (one).
-    std::array<std::uint32_t, 10 * 24 * 5> waveform{};
-    for (unsigned led = 0; led < 10; ++led) {
-        for (unsigned bit = 0; bit < 24; ++bit) {
-            const bool one = led < lit && (51 & (0x80 >> (bit % 8))) != 0;
-            const auto slot = (led * 24 + bit) * 5;
-            waveform[slot] = pin;
-            waveform[slot + (one ? 3 : 1)] = pin;
-        }
-    }
-    return waveform;
-}
-
 } // namespace mizunagi

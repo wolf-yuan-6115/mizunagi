@@ -142,6 +142,12 @@ bool Board::jack_inserted() const
     return ((GPIO1->PSR & jack_pin) != 0) == jack_active_high_;
 }
 
+bool Board::jack_confirmed() const
+{
+    const auto time = jack_changed_at_.load(std::memory_order_relaxed);
+    return jack_inserted() && static_cast<std::int32_t>(milliseconds() - time) >= 20;
+}
+
 bool Board::button_pressed(unsigned pin)
 {
     return (GPIO1->PSR & (1u << pin)) == 0;
@@ -368,6 +374,7 @@ void Board::audio_error()
 
 void Board::jack_edge()
 {
+    jack_changed_at_.store(milliseconds(), std::memory_order_relaxed);
     if (amp_enabled_ && (!jack_inserted() || (GPIO1->DR & amp_pin))) {
         unsafe_stop();
     }

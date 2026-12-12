@@ -1,4 +1,5 @@
 #include "audio.hpp"
+#include "controls.hpp"
 #include "descriptors.hpp"
 #include "playback.hpp"
 
@@ -58,6 +59,50 @@ void clock_test()
     }
     assert(Feedback::nominal(384000) == (48u << 16));
     assert(find_rate(32000) == nullptr);
+}
+
+void controls_test()
+{
+    Volume volume(40);
+    assert(volume.usb_volume() == -60 * 256);
+    assert(volume.usb_maximum() == -20 * 256);
+    volume.set_usb_volume(-63 * 256);
+    assert(volume.attenuation() == 126);
+    assert(volume.step(true) && volume.usb_volume() == -62 * 256);
+    volume.set_usb_volume(0);
+    assert(volume.attenuation() == 40 && !volume.step(true) && volume.bar() == 10);
+    volume.set_mute(true);
+    assert(volume.bar() == 0);
+    volume.set_mute(false);
+    assert(volume.bar() == 10 && volume.usb_volume() == -20 * 256);
+
+    DebouncedButton button;
+    assert(!button.pressed(true, 0xfffffff0));
+    assert(!button.pressed(false, 0xfffffff5));
+    assert(!button.pressed(true, 0xfffffffa));
+    assert(!button.pressed(true, 13));
+    assert(button.pressed(true, 14));
+    assert(!button.pressed(true, 100));
+    assert(!button.pressed(false, 102));
+    assert(!button.pressed(false, 122));
+    assert(!button.pressed(true, 123));
+    assert(button.pressed(true, 143));
+
+    constexpr std::uint32_t pin = 1u << 15;
+    std::array<std::uint32_t, led_words> waveform;
+    encode_led_frame(waveform, 3, pin);
+    for (unsigned led = 0; led < led_count; ++led) {
+        for (unsigned color = 0; color < 3; ++color) {
+            unsigned byte = 0;
+            for (unsigned bit = 0; bit < 8; ++bit) {
+                const auto offset = (led * 24 + color * 8 + bit) * 5;
+                assert(waveform[offset] == pin && waveform[offset + 2] == 0 && waveform[offset + 4] == 0);
+                assert(waveform[offset + 1] + waveform[offset + 3] == pin);
+                byte = 2 * byte + (waveform[offset + 3] == pin);
+            }
+            assert(byte == (led < 3 ? 51u : 0u));
+        }
+    }
 }
 
 void descriptor_test()
@@ -209,6 +254,7 @@ int main()
     ring_test();
     clock_test();
     descriptor_test();
+    controls_test();
     playback_test();
     fault_and_bench_test();
 }

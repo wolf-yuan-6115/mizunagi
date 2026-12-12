@@ -25,6 +25,7 @@ struct Counters {
     volatile std::uint32_t underrun_blocks{};
     volatile std::uint32_t stream_faults{};
     volatile std::uint32_t usb_transfer_errors{};
+    volatile std::uint32_t led_errors{};
 };
 
 extern Counters counters;
@@ -35,7 +36,7 @@ public:
     void initialize();
 
     static std::uint32_t milliseconds();
-    bool jack_inserted() const;
+    bool jack_confirmed() const;
     static bool button_pressed(unsigned pin);
     static bool vbus_valid();
 
@@ -69,6 +70,7 @@ public:
     unsigned queued_frames() const;
 
 private:
+    bool jack_inserted() const;
     bool read_dac(std::uint8_t address, std::uint8_t& value);
     bool write_dac(std::uint8_t address, std::uint8_t value);
     bool dac_update(std::uint8_t address, std::uint8_t mask, std::uint8_t value);
@@ -79,6 +81,7 @@ private:
     std::atomic<std::uint32_t> safety_generation_{};
     std::atomic<std::uint32_t> stop_sequence_{};
     std::atomic<std::uint32_t> lock_sequence_{};
+    std::atomic<std::uint32_t> jack_changed_at_{};
     std::atomic<bool> accepting_{};
     std::atomic<bool> primed_{};
     unsigned block_frames_{};

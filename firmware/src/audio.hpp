@@ -87,7 +87,6 @@ inline constexpr int db_step = 128; // USB volume is signed in units of 1/256 dB
 
 std::uint8_t usb_attenuation(std::int16_t volume, std::uint8_t loudest);
 std::uint8_t volume_bar(std::uint8_t attenuation, std::uint8_t loudest);
-std::array<std::uint32_t, 10 * 24 * 5> led_waveform(std::uint8_t lit, std::uint32_t pin);
 
 class Volume {
 public:

@@ -1,4 +1,6 @@
 #include "board.hpp"
+#include "controls.hpp"
+#include "led.hpp"
 #include "settings.hpp"
 #include "usb_audio.hpp"
 
@@ -11,23 +13,28 @@ void firmware_main()
     Volume volume(settings::loudest);
     UsbAudio usb(board, volume, settings::identity, settings::rate_mask);
     Playback playback(board, volume, settings::amp_enabled);
+    LedStrip leds;
+    DebouncedButton up, down;
+
     board.initialize();
+    leds.initialize();
     if (!usb.start()) {
         board.amp_off();
-        return;
+        for (;;) {
+            __WFI();
+        }
     }
 
-    std::uint32_t jack_changed_at = Board::milliseconds();
-    bool inserted = false;
     for (;;) {
-        const auto now = Board::milliseconds();
-        const bool jack = board.jack_inserted();
-        if (jack != inserted) {
-            inserted = jack;
-            jack_changed_at = now;
-        }
         usb.sample_vbus();
-        playback.service(now, usb.request(inserted && now - jack_changed_at >= 20));
+        const auto now = Board::milliseconds();
+        const bool increase = up.pressed(Board::button_pressed(18), now);
+        const bool decrease = down.pressed(Board::button_pressed(17), now);
+        if ((increase != decrease) && volume.step(increase)) {
+            usb.local_volume_changed();
+        }
+        playback.service(now, usb.request(board.jack_confirmed()));
+        leds.service(now, usb.awake() ? volume.bar() : 0);
         __WFI();
     }
 }
