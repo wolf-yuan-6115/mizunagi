@@ -7,7 +7,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
-    add_executable(mizunagi_tests tests/core.cpp src/audio.cpp src/controls.cpp src/descriptors.cpp src/playback.cpp)
+    add_executable(mizunagi_tests
+        tests/main.cpp
+        tests/audio_test.cpp
+        tests/controls_test.cpp
+        tests/leds_test.cpp
+        tests/usb_test.cpp
+        tests/playback_test.cpp
+        src/audio.cpp
+        src/controls.cpp
+        src/descriptors.cpp
+        src/playback.cpp
+    )
     target_include_directories(mizunagi_tests PRIVATE src)
     target_compile_options(mizunagi_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
     add_test(NAME core COMMAND mizunagi_tests)
