@@ -12,7 +12,7 @@ just test
 just build
 ```
 
-`just bootstrap` uses `west.yml` to fetch the SDK repositories into `.deps/sdk`. The initial pins come from MCUXpresso SDK 26.09.00. To change a component version, edit its `revision` in `west.yml` and rerun `just bootstrap`.
+`just bootstrap` uses `west.yml` to fetch the SDK repositories into `.deps/sdk`. The `mcuxsdk-manifests` revision selects the NXP release, and the import list selects which components to fetch. To try the latest SDK snapshot locally, set that revision to `main` and rerun `just bootstrap`. To override a component revision, define a project with the same name, its checkout path, URL, and desired revision in `west.yml`.
 
 The build produces `build/firmware/mizunagi.elf`, `mizunagi.map`, and `mizunagi.bin`. Every link checks the binary's FCB, IVT, and reset vectors. Use `just build --fresh` when switching compilers.
 

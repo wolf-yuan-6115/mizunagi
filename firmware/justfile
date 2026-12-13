@@ -15,7 +15,8 @@ bootstrap:
     else
         west init -l manifest
     fi
-    west update --narrow
+    # Store fetched release tags locally for later bootstrap runs.
+    west update --narrow '--fetch-opt=--refmap=refs/tags/*:refs/tags/*'
 
 build *cmake_args:
     #!/usr/bin/env bash
