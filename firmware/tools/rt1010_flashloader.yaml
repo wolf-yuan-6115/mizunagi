@@ -1,0 +1,8 @@
+options:
+  family: mimxrt1010
+  flags: 0
+  startAddress: 0x20205800
+  ivtOffset: 0
+  initialLoadSize: 0x200
+  entryPointAddress: 0x20205a00
+inputImageFile: ../build/rt1010-flashloader/sdk-build/flashloader.bin

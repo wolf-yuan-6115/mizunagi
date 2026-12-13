@@ -8,7 +8,7 @@ The volume buttons adjust playback volume. The Mode button switches the LEDs bet
 
 ## Build and test
 
-Install Arm GNU Toolchain 14.2.Rel1, CMake 3.25 or newer, Ninja, Just, West, Python 3, and a native C++20 compiler for host tests. Add the Arm tools to `PATH` or set `ARM_GNU_ROOT` to the toolchain directory containing `bin/`.
+Install Arm GNU Toolchain 14.2.Rel1, CMake 3.25 or newer, Ninja, Just, West, Python 3.10 or newer, and a native C++20 compiler for host tests. Add the Arm tools to `PATH` or set `ARM_GNU_ROOT` to the toolchain directory containing `bin/`.
 
 ```sh
 just bootstrap
@@ -20,14 +20,18 @@ The firmware image is `build/firmware/mizunagi.bin`. The ELF and map file are in
 
 ## Flash via ROM USB
 
-Install NXP SPSDK and obtain the RT1010 `ivt_flashloader.bin`. [SPSDK tools](https://spsdk.readthedocs.io/en/stable/apps/sdphost.html) · [NXP flashloader instructions](https://www.nxp.com/docs/en/nxp/application-notes/AN12238.pdf#page=20)
+`just flash` builds the firmware with the current CMake settings. The first run uses Python's `venv` and `pip` to install NXP SPSDK under `build/`, fetches the pinned SDK if needed, and builds and packages the RT1010 RAM flashloader. Later runs reuse the installation and build incrementally.
+
+On Linux, grant your user USB HID access to both `1fc9:0145` and `15a2:0073`. [NXP Linux USB setup](https://spsdk.readthedocs.io/en/stable/examples/_knowledge_base/installation_guide.html#usb-under-linux)
 
 With the board connected, hold Boot, press and release Reset, and keep Boot held until reset releases.
 
 ```sh
-just flash /path/to/ivt_flashloader.bin
+just flash
 ```
 
 After verification, reset the board with Boot released.
+
+To use your own RT1010 flashloader and SPSDK tools on `PATH`, run `just flash /path/to/ivt_flashloader.bin`. Pass a firmware image as the second argument to flash that file.
 
 See `AGENTS.md` for [build options](AGENTS.md#build-configuration), the [board reference](AGENTS.md#board-requirements), and the [hardware qualification checklist](AGENTS.md#hardware-qualification-pending).

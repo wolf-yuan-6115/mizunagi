@@ -1,5 +1,10 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
+firmware_image := "build/firmware/mizunagi.bin"
+loader_build := "build/rt1010-flashloader"
+arm_toolchain := ".deps/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
+spsdk_version := "3.12.0"
+
 default:
     @just --list
 
@@ -7,6 +12,7 @@ bootstrap:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p .deps/sdk/manifest
+    touch .deps/sdk/.bootstrap-pending
     cp west.yml .deps/sdk/manifest/
     cd .deps/sdk
     if [[ -d .west ]]; then
@@ -17,11 +23,12 @@ bootstrap:
     fi
     # Store fetched release tags locally for later bootstrap runs.
     west update --narrow '--fetch-opt=--refmap=refs/tags/*:refs/tags/*'
+    rm .bootstrap-pending
 
 build *cmake_args:
     #!/usr/bin/env bash
     set -euo pipefail
-    toolchain="$(pwd)/.deps/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
+    toolchain="$PWD/{{arm_toolchain}}"
     if [[ -z "${ARM_GNU_ROOT:-}" && -x "$toolchain/bin/arm-none-eabi-g++" ]]; then
         export ARM_GNU_ROOT="$toolchain"
     fi
@@ -33,5 +40,56 @@ test:
     cmake --build build/host
     ctest --test-dir build/host --output-on-failure
 
-flash flashloader image="build/firmware/mizunagi.bin":
-    python3 -B tools/flash.py {{quote(flashloader)}} {{quote(image)}}
+flash flashloader="" image=firmware_image:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    flashloader={{quote(flashloader)}}
+    image={{quote(image)}}
+    if [[ -z "$flashloader" ]]; then
+        sdk=.deps/sdk/mcuxsdk
+        if [[ -e .deps/sdk/.bootstrap-pending || ! -f .deps/sdk/.west/config || \
+              ! -f "$sdk/devices/RT/RT1010/MIMXRT1011/MIMXRT1011.h" || \
+              ! -f "$sdk/middleware/mcu_bootloader/CMakeLists.txt" || \
+              ! -f "$sdk/examples/bootloader_examples/flashloader/CMakeLists.txt" ]] || \
+           ! cmp -s west.yml .deps/sdk/manifest/west.yml; then
+            just bootstrap
+        fi
+        if [[ "$image" == {{quote(firmware_image)}} ]]; then
+            just build
+        fi
+        just prepare-flashloader
+        flashloader={{quote(loader_build + "/ivt_flashloader.bin")}}
+        export PATH="$PWD/{{loader_build}}/spsdk/bin:$PATH"
+    fi
+    python3 -B tools/flash.py "$flashloader" "$image"
+
+[private]
+prepare-flashloader:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    build="$PWD/{{loader_build}}"
+    spsdk="$build/spsdk/bin"
+    if [[ ! -x "$spsdk/nxpimage" || ! -x "$spsdk/sdphost" || ! -x "$spsdk/blhost" || \
+          "$("$spsdk/python" -c 'from importlib.metadata import version; print(version("spsdk"))' 2>/dev/null)" != "{{spsdk_version}}" ]]; then
+        python3 -m venv "$build/spsdk"
+        "$spsdk/python" -m pip --disable-pip-version-check install "spsdk=={{spsdk_version}}"
+    fi
+
+    toolchain="${ARM_GNU_ROOT:-$PWD/{{arm_toolchain}}}"
+    if [[ -z "${ARM_GNU_ROOT:-}" && ! -x "$toolchain/bin/arm-none-eabi-g++" ]]; then
+        compiler="$(command -v arm-none-eabi-gcc)"
+        toolchain="$(dirname "$(dirname "$compiler")")"
+    fi
+    toolchain="$(cd -- "$toolchain" && pwd)"
+    (
+        cd .deps/sdk
+        # The SDK defines the RT1011 RAM linker script for its release target.
+        ARMGCC_DIR="$toolchain" west build -b evkmimxrt1010 mcuxsdk/examples/bootloader_examples/flashloader \
+            --toolchain armgcc --config release -d "$build/sdk-build" -- -DEXTRA_CFLAGS=-Wno-error=unused-but-set-variable
+    )
+
+    staging="$(mktemp -d "$build/package.XXXXXX")"
+    trap 'rm -rf -- "$staging"' EXIT
+    "$spsdk/nxpimage" hab export -c tools/rt1010_flashloader.yaml -o "$staging/ivt_flashloader.bin"
+    "$spsdk/nxpimage" hab verify -f mimxrt1010 -p -b "$staging/ivt_flashloader.bin"
+    mv -- "$staging/ivt_flashloader.bin" "$build/ivt_flashloader.bin"
