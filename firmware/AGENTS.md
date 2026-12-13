@@ -6,9 +6,30 @@ The application uses C++20. Use CMake with Ninja for builds, Just for developmen
 
 Use a single Conventional Commit subject such as `feat: add USB audio feedback`. Leave the commit body empty. Commit each coherent, independently verified milestone as soon as its checks pass. Check the staged paths before committing. Keep the local `Mizunagi_Firmware_Datasheet.md` out of Git, along with generated images, build directories, and dependency checkouts. Record board checks as pending until measured on an assembled board.
 
+## Build configuration
+
+`just bootstrap` uses `west.yml` to fetch the SDK repositories into `.deps/sdk`. The `mcuxsdk-manifests` revision selects the NXP release, and the import list selects the components to fetch. To try the latest SDK snapshot locally, set the revision to `main` and rerun `just bootstrap`. To override a component revision, define a project in `west.yml` with the same name and its checkout path, URL, and desired revision.
+
+Each firmware link checks the binary's FlexSPI Configuration Block (FCB), IVT, and reset vectors. CMake options go after `just build`. Use `just build --fresh` when switching compilers or to restore the private bench defaults.
+
+With a fresh CMake cache, `just build` produces a private bench image with all eight rates enabled, the amp off, and a 500 mA bus-powered descriptor. The DAC starts at −60 dB or the current volume if it is quieter. The configured volume limit applies throughout startup. [Shared private test VID/PID](https://pid.codes/1209/0001/)
+
+| CMake option | Purpose |
+| --- | --- |
+| `MIZUNAGI_FLASH_QUAD` | Use quad-output reads on the GD25Q16CEIGR at 30 MHz by default. Set `OFF` for single-lane board bring-up or recovery. |
+| `MIZUNAGI_RATE_MASK` | Hex bit mask in ascending sample-rate order, starting with 44.1 kHz at bit 0. Default `0xff`. Use `0x02` for 48 kHz-only bring-up. |
+| `MIZUNAGI_USB_VID` and `MIZUNAGI_USB_PID` | Authorized four-digit hexadecimal USB IDs with a `0x` prefix. |
+| `MIZUNAGI_AMP_ENABLED` | Enable headphone output with a measured jack polarity and `MIZUNAGI_VBUS_RECOVERY_QUALIFIED=ON`. Defaults to `OFF`. |
+| `MIZUNAGI_VBUS_RECOVERY_QUALIFIED` | Set to `ON` after the assembled board passes the VBUS and amp recovery checks in the [qualification checklist](#hardware-qualification-pending). |
+| `MIZUNAGI_JACK_INSERTED` | Measured `LOW` or `HIGH` level for the inserted jack. |
+| `MIZUNAGI_MAX_VOLUME_CODE` | Loudest permitted DAC attenuation code. The default `120` is −60 dB. |
+| `MIZUNAGI_USB_POWER_MA` | Measured maximum configured VBUS current in mA, rounded up in the descriptor. |
+
+Distributable images require `-DMIZUNAGI_RELEASE=ON`, an authorized VID/PID, the qualified headphone amp path, all eight rates enabled, and `-DMIZUNAGI_BOARD_QUALIFIED=ON` after the [hardware qualification checks](#hardware-qualification-pending) pass.
+
 ## Board requirements
 
-MIMXRT1011DAE5A with 128 KiB FlexRAM, 2 MiB external boot flash, and an ES9018K2M DAC. Mizunagi is a bus-powered USB 2.0 high-speed device with stereo headphone output. The playback target is stereo PCM up to 32-bit / 384 kHz. Advertise each format after validating it on hardware.
+MIMXRT1011DAE5A with 128 KiB FlexRAM, 2 MiB external boot flash, and an ES9018K2M DAC. Mizunagi is a bus-powered USB 2.0 high-speed device with stereo headphone output. The playback target is stereo PCM up to 32-bit / 384 kHz. Advertise each format in a release image after validating it on hardware.
 
 ### Pin configuration
 
@@ -98,7 +119,7 @@ Leave other registers at reset defaults for initial PCM playback. Keep audio sof
 
 - Configure SAI1 TX as clock provider. Send signed, MSB-first Philips I²S with two 32-bit slots per frame. LRCK is low for left and transitions one BCLK before the MSB. The DAC samples on rising BCLK. Align narrower samples to the MSB and zero-fill unused low bits.
 - Generate exact `BCLK = 64 × Fs` using Audio PLL (PLL4) and the SAI1 dividers. Candidate PLL rates are 722.5344 and 786.432 MHz for the 44.1 and 48 kHz families. Divide each by 8 for the SAI1 root and by a further 4 for the top rate in each family. Stop SAI before changing dividers. Keep DAC MCLK running during a warm rate change.
-- At 384 kHz, BCLK is 24.576 MHz. Verify BCLK duty and DAC input timing at 352.8 and 384 kHz before advertising either rate. The DAC requires 4.1 ns setup and 2 ns hold at rising BCLK.
+- At 384 kHz, BCLK is 24.576 MHz. Verify BCLK duty and DAC input timing at 352.8 and 384 kHz before advertising either rate in a release image. The DAC requires 4.1 ns setup and 2 ns hold at rising BCLK.
 - Use UAC2 asynchronous isochronous OUT with explicit feedback based on actual SAI consumption relative to USB timing. Provide a zero-bandwidth alternate setting. At high speed with a 125 µs interval, 384 kHz stereo in 32-bit subslots takes 384 B per interval nominally. Allow at least 392 B for one additional sample pair. Keep high-rate playback high-speed only and advertise only a separately validated full-speed profile.
 - Use SAI TX eDMA with bounded ring or ping-pong buffers. Feed zeros during startup and underruns. At the top rate, 1 ms of stereo PCM takes 3,072 B before USB staging. Place USB and eDMA buffers in system-bus-accessible RAM. Use non-cacheable buffers or explicit cache maintenance with 32-byte Cortex-M7 cache lines. Reset buffer and feedback state on stream changes.
 - Set the USB bus-powered descriptor from measured current and the applicable supply budget. Firmware has no CC current-advertisement input or PD negotiation. Include LEDs and amp load in the current budget. Check configured, unconfigured, and suspended draw, since a black LED frame still leaves LED idle current.
@@ -120,6 +141,8 @@ The GD25Q16CEIGR is on FlexSPI A/SS0. Use the following ALT0 pad mapping.
 - **Quad mode** requires QE, bit 1 of status byte 2. Read status bytes using `0x05` and `0x35`, send `0x06` (WREN), then write **both** bytes using `0x01`, preserving writable protection bits and setting QE. Poll WIP with a timeout. Read back and verify after a full power cycle. A one-byte status write clears QE on this flash.
 - **In-application flash writes** run from RAM. Prevent XIP instruction and data accesses, including interrupt and DMA accesses, while flash is busy. Respect page and sector boundaries and make persistent updates recoverable after power loss.
 
+`just flash` loads the flashloader into RAM. For a quad image, it checks the JEDEC ID, sets nonvolatile QE if needed, and verifies both status bytes while preserving their protection bits. It uses the image's FCB to erase the 4 KiB sectors covered by the image, program external NOR, and compare the readback. Set QE before booting a quad image programmed over SWD. For initial single-lane boot and recovery, build with `just build -DMIZUNAGI_FLASH_QUAD=OFF`. [GD25Q16C datasheet](https://cdn.sparkfun.com/assets/learn_tutorials/1/7/9/1/gd25q16c_v3_2_20210513-1668164.pdf#page=17)
+
 ### Buttons, jack, and LEDs
 
 Configure the three runtime buttons as active-low inputs early. Verify the volume-up button held through reset, since its pad can briefly drive high during reset. Boot and Reset are separate hardware buttons.
@@ -136,10 +159,16 @@ For the ten SK6805-EC20 LEDs, send 24 bits per LED in **GRB**, MSB first, near 8
 
 Start with a 1.25 µs symbol and verify pulse widths at the first LED. Use a timing method that tolerates USB and audio interrupts. Limit brightness using the measured USB current budget.
 
-### Firmware bring-up
-
-- Confirm oscillator enable and startup, both analog rails, and DAC reset timing. Check amp enable/disable and recovery across short VBUS dips.
-- Confirm jack polarity, left/right routing, output DC offset, and pop levels on a dummy load during start, stop, unplug, and quick reconnect. Measure the safe output limit at supported impedances.
-- Check I²S timing and stereo output at each advertised rate, plus USB feedback and underruns while updating LEDs. Exercise format changes and suspend/resume.
-
 Chip references for implementation details are the i.MX RT1010 reference manual and SDK pin mux definitions, ES9018K2M Rev. 3.7, and GD25Q16C Rev. 3.2.
+
+## Hardware qualification pending
+
+- Confirm ROM recovery and cold XIP boot in single-lane mode. With QE initially clear, flash a quad image over ROM USB, verify the readback, then power-cycle the board and confirm QE persists and cold boot uses all four flash data lines.
+- With the amp disabled, confirm oscillator enable polarity and startup, both analog rails, rail and reset guards, DPLL lock, and jack polarity. Scope I²S and check left/right routing at each advertised rate with known samples that exercise the low-order bits. At 352.8 and 384 kHz, verify BCLK duty cycle and at least 4.1 ns setup and 2 ns hold at the DAC's rising BCLK edge. [ES9018K2M audio timing](https://www.esstech.com/wp-content/uploads/2024/09/ES9018K2M-Datasheet-v3.7.pdf#page=30)
+- On Linux, confirm `480M` in `lsusb -t`. Use ALSA hardware playback (`hw:`) with `S32_LE` and two channels at all eight rates. Soak at 352.8 and 384 kHz for 30 minutes each. Use USB captures to check feedback, packet size, and uninterrupted playback while changing volume and LEDs. Inspect `mizunagi::counters` over SWD for USB transfer errors, malformed packets, ring overruns, underrun blocks, stream faults, VBUS latch events, and LED DMA errors. Record macOS and Windows results when tested.
+- Confirm the host mixer follows local volume-button changes. Check the right-to-left boot sweep, both Mode button intros, the volume bar's red transition at 70%, and the temporary volume display in VU mode. Verify that either PCM channel drives the meter, and that mute and suspend darken the display. Scope the inverted waveform and first-pixel timing while streaming. Include the 200 µs latch interval before another frame, including a blackout.
+- On a dummy load, verify amp enable and disable, output DC offset, pop levels, and the safe output limit at supported impedances. Exercise start, stop, plug removal, quick reconnect, VBUS dips, rate changes, suspend/resume, and resets.
+- While streaming with LED updates, inject a SAI eDMA channel 15 error and verify the amp request drops, the LEDs continue updating, and playback requalifies and resumes. Inject an LED eDMA channel 0 error during a frame and verify the SAI stream continues, the RGB line returns to idle, and the latest frame is retried after the refresh interval. Record both tests and the associated fault counters.
+- Establish the supervisor's VBUS trip range from the fitted divider, its resistor tolerances, and the fitted TPS3808's SENSE threshold limits. The nominal divider relation is `Vtrip = VIT × (1 + Rtop/Rbottom)`. Sweep dips in amplitude and duration through that range, including dips short enough to recover before the next foreground sample while USB remains connected. [TPS3808 thresholds and timing](https://www.ti.com/lit/ds/symlink/tps3808.pdf#page=7)
+- Scope VBUS, supervisor `RESET`, and `HP_AMP_REQ` at `MR`. For the amp-off bench image, isolate the amp enable downstream of the supervisor and set `HP_AMP_REQ` high via SWD before running the dip test. Confirm `OTGSC.AVVIS` events in USB device mode using `mizunagi::counters.vbus_edges`, including after USB reset and resume. Each supervisor-tripping dip must drive `MR` low before the earliest `RESET` release. With `CT` open, the release delay after SENSE recovers is 12–28 ms. Record the trip and response times. If any qualifying dip is missed, keep headphone output disabled and add board-level supervisor feedback before enabling it. [RT1011 OTG status register](https://docs.rs/imxrt-ral/latest/src/imxrt_ral/blocks/imxrt1011/usb.rs.html#1492) · [TPS3808 recovery timing](https://www.ti.com/lit/ds/symlink/tps3808.pdf#page=7)
+- Measure unconfigured, configured, and suspended VBUS draw. Include the full-length white intro frame, LED idle current, and the amp and dummy load. Verify the 2.5 mA suspend limit within 10 ms of bus inactivity. The bench image uses the normal 120 ms bias ramp during suspend shutdown, with immediate amp disable. This timing and the always-on load require measurement and may require a board change before distribution.
