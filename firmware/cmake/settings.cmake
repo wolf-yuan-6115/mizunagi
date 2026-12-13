@@ -1,6 +1,7 @@
 option(MIZUNAGI_RELEASE "Build an image intended for distribution" OFF)
 option(MIZUNAGI_BOARD_QUALIFIED "Board passed the documented power and audio qualification" OFF)
 option(MIZUNAGI_AMP_ENABLED "Enable headphone output for a qualified board" OFF)
+option(MIZUNAGI_VBUS_RECOVERY_QUALIFIED "Board passed the VBUS dip and supervisor recovery measurements" OFF)
 set(MIZUNAGI_JACK_INSERTED "" CACHE STRING "Measured HP_DET level for insertion (LOW or HIGH)")
 set(MIZUNAGI_USB_VID "" CACHE STRING "Authorized USB vendor ID in hexadecimal")
 set(MIZUNAGI_USB_PID "" CACHE STRING "Authorized USB product ID in hexadecimal")
@@ -8,6 +9,9 @@ set(MIZUNAGI_USB_POWER_MA 500 CACHE STRING "Maximum configured input current in 
 set(MIZUNAGI_RATE_MASK 0xff CACHE STRING "Rate mask, ordered from 44.1 to 384 kHz")
 set(MIZUNAGI_MAX_VOLUME_CODE 120 CACHE STRING "Measured maximum DAC volume (minimum attenuation register code)")
 
+if(MIZUNAGI_AMP_ENABLED AND NOT MIZUNAGI_VBUS_RECOVERY_QUALIFIED)
+    message(FATAL_ERROR "Amp output requires MIZUNAGI_VBUS_RECOVERY_QUALIFIED=ON after bench verification.")
+endif()
 if(MIZUNAGI_AMP_ENABLED AND NOT MIZUNAGI_JACK_INSERTED MATCHES "^(LOW|HIGH)$")
     message(FATAL_ERROR "Amp output requires the measured HP_DET level in MIZUNAGI_JACK_INSERTED.")
 endif()

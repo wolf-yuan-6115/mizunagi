@@ -319,6 +319,10 @@ AmpEnable Board::amp_on(std::uint32_t interlock, std::uint32_t qualified_lock)
     if (!amp_enabled_ || interlock != this->interlock() || !vbus_valid() || !jack_confirmed()) {
         return AmpEnable::request_changed;
     }
+    constexpr auto vbus_flags = USB_OTGSC_AVVIE_MASK | USB_OTGSC_AVVIS_MASK | USB_OTGSC_BSVIS_MASK;
+    if ((USB->OTGSC & vbus_flags) != USB_OTGSC_AVVIE_MASK) {
+        return AmpEnable::request_changed;
+    }
     if (qualified_lock != lock_sequence() || !locked()) {
         return AmpEnable::lock_changed;
     }

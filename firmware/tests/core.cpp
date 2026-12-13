@@ -2,6 +2,7 @@
 #include "controls.hpp"
 #include "descriptors.hpp"
 #include "playback.hpp"
+#include "usb_vbus.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -153,6 +154,16 @@ void led_retry_test()
     frames.start(22, 2);
     frames.finish(23, true);
     assert(!frames.ready(57, 2));
+}
+
+void vbus_dip_test()
+{
+    assert(vbus_event(true, true, false) == VbusEvent::unchanged);
+    assert(vbus_event(true, true, true) == VbusEvent::interrupted);
+    assert(vbus_event(true, false, false) == VbusEvent::interrupted);
+    assert(vbus_event(true, false, true) == VbusEvent::interrupted);
+    assert(vbus_event(false, true, false) == VbusEvent::restored);
+    assert(vbus_event(false, false, false) == VbusEvent::unchanged);
 }
 
 void descriptor_test()
@@ -404,6 +415,7 @@ int main()
     jack_wrap_test();
     led_timing_test();
     led_retry_test();
+    vbus_dip_test();
     playback_test();
     late_pcm_test();
     amp_interlock_test();

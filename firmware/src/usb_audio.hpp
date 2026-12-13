@@ -41,7 +41,7 @@ private:
     void arm_out();
     void arm_feedback();
     void send_volume_notification();
-    void apply_vbus(bool valid);
+    void apply_vbus(bool valid, bool latched = false);
 
     Board& board_;
     Volume& volume_;

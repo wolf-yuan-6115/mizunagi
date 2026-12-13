@@ -26,6 +26,7 @@ struct Counters {
     volatile std::uint32_t underrun_blocks{};
     volatile std::uint32_t stream_faults{};
     volatile std::uint32_t usb_transfer_errors{};
+    volatile std::uint32_t vbus_edges{};
     volatile std::uint32_t led_errors{};
 };
 

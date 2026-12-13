@@ -1,4 +1,5 @@
 #include "usb_audio.hpp"
+#include "usb_vbus.hpp"
 
 #include "fsl_clock.h"
 #include "usb_device_ch9.h"
@@ -18,6 +19,14 @@ constexpr unsigned clock_validity = 2;
 constexpr unsigned feature_mute = 1;
 constexpr unsigned feature_volume = 2;
 constexpr unsigned feedback_interval = 4; // One IN packet per 8 microframes.
+constexpr auto otg_status_flags = USB_OTGSC_IDIS_MASK | USB_OTGSC_AVVIS_MASK | USB_OTGSC_ASVIS_MASK |
+    USB_OTGSC_BSVIS_MASK | USB_OTGSC_BSEIS_MASK | USB_OTGSC_STATUS_1MS_MASK | USB_OTGSC_DPIS_MASK;
+
+void arm_vbus_latch()
+{
+    // Writing zero to each W1C status bit preserves pending events, including SDK detach.
+    USB->OTGSC = (USB->OTGSC & ~otg_status_flags) | USB_OTGSC_AVVIE_MASK;
+}
 
 struct DmaBuffer {
     alignas(32) std::array<std::uint8_t, max_packet_bytes> out[2];
@@ -80,6 +89,7 @@ bool UsbAudio::start()
     if (USB_DeviceInit(kUSB_ControllerEhci0, callback, &handle_) != kStatus_USB_Success) {
         return false;
     }
+    arm_vbus_latch();
     NVIC_SetPriority(USB_OTG1_IRQn, 3);
     NVIC_EnableIRQ(USB_OTG1_IRQn);
     return USB_DeviceRun(handle_) == kStatus_USB_Success;
@@ -87,7 +97,13 @@ bool UsbAudio::start()
 
 void UsbAudio::irq()
 {
-    apply_vbus(Board::vbus_valid());
+    const auto otg = USB->OTGSC;
+    const bool latched = (otg & USB_OTGSC_AVVIS_MASK) != 0;
+    apply_vbus(Board::vbus_valid(), latched);
+    if (latched) {
+        USB->OTGSC = (otg & ~otg_status_flags) | USB_OTGSC_AVVIS_MASK;
+        counters.vbus_edges = counters.vbus_edges + 1;
+    }
     const auto status = USB->USBSTS;
     if (status & USB_USBSTS_URI_MASK) {
         resetting_ = true;
@@ -104,13 +120,14 @@ void UsbAudio::irq()
     send_volume_notification();
 }
 
-void UsbAudio::apply_vbus(bool valid)
+void UsbAudio::apply_vbus(bool valid, bool latched)
 {
-    if (vbus_ != valid) {
+    const auto event = vbus_event(vbus_, valid, latched);
+    if (event == VbusEvent::interrupted) {
+        board_.unsafe_stop();
+    }
+    if (event != VbusEvent::unchanged) {
         vbus_ = valid;
-        if (!valid) {
-            board_.unsafe_stop();
-        }
         change_stream();
     }
 }
@@ -154,6 +171,7 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
     switch (event) {
     case kUSB_DeviceEventBusReset: {
         board_.unsafe_stop();
+        arm_vbus_latch();
         configured_ = alternate_ = suspended_ = resetting_ = false;
         out_pending_ = feedback_pending_ = status_pending_ = false;
         next_out_ = 0;
@@ -176,7 +194,12 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
         break;
     case kUSB_DeviceEventResume:
         suspended_ = false;
+        arm_vbus_latch();
         change_stream();
+        break;
+    case kUSB_DeviceEventAttach:
+        // The SDK can report attach after a B-session transition has already recovered.
+        apply_vbus(Board::vbus_valid(), vbus_);
         break;
     case kUSB_DeviceEventDetach:
         board_.unsafe_stop();
