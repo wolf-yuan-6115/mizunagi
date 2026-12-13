@@ -1,8 +1,14 @@
 # Mizunagi
 
-Mizunagi is a stereo headphone DAC that receives audio and power over USB-C. Its high-speed USB Audio Class 2 (UAC2) firmware advertises 32-bit stereo PCM at eight sample rates from 44.1 to 384 kHz.
+![Render of Mizunagi on a desk with a headphone cable plugged in](assets/mizunagi-table-render.jpg)
 
-The board uses an NXP MIMXRT1011 microcontroller, an ESS ES9018K2M DAC, and an OPA1622 headphone amplifier. The volume buttons adjust playback level, and the Mode button switches the ten RGB LEDs between a volume bar and a VU meter.
+Mizunagi is a compact USB-C headphone DAC for your desk. One USB-C cable carries audio and power from your computer. Plug in your favorite wired headphones and adjust the volume with the buttons on Mizunagi.
+
+The LED bar shows your volume at a glance. Press the Mode button to see it respond to the music.
+
+Inside, an **ESS ES9018K2M** DAC feeds a pair of **TI OPA1612** op-amps in the I/V stage. A **TI OPA1622** amplifier drives the headphone output.
+
+The bench firmware advertises **32-bit stereo PCM** over high-speed USB Audio Class 2 at **44.1, 48, 88.2, 96, 176.4, 192, 352.8, and 384 kHz**.
 
 ## [`board/`](board/)
 
