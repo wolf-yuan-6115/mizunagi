@@ -5,15 +5,28 @@ from struct import unpack_from
 import sys
 
 
+FCB_OFFSET = 0x400
+FCB_SIZE = 0x200
+FCB_PAD_COUNT = 0x45
+FCB_READ_LUT = 0x80
+READ_LUT_BY_PADS = {
+    1: (0x08180403, 0x00002404, 0, 0),  # Single-pad 0x03 read.
+    4: (0x0818046B, 0x26043208, 0, 0),  # Quad output 0x6B read with eight dummy clocks.
+}
+
+
 def check(image: bytes) -> None:
     base = 0x60000000
     flash_size = 2 * 1024 * 1024
     if not 0x2400 < len(image) <= flash_size:
         raise ValueError("Image length is outside the XIP flash bounds")
-    if unpack_from("<I", image, 0x400)[0] != 0x42464346:
+    fcb = image[FCB_OFFSET:FCB_OFFSET + FCB_SIZE]
+    if unpack_from("<I", fcb)[0] != 0x42464346:
         raise ValueError("Missing FlexSPI configuration block at 0x400")
-    if unpack_from("<I", image, 0x480)[0] != 0x08180403:
-        raise ValueError("FCB does not start with single-pad command 0x03")
+    if unpack_from("<4I", fcb, FCB_READ_LUT) != READ_LUT_BY_PADS.get(fcb[FCB_PAD_COUNT]):
+        raise ValueError("Invalid GD25Q16C flash read sequence")
+    if fcb[0x10] or fcb[0x1C]:  # Device mode and configuration command enables.
+        raise ValueError("The boot FCB must leave both flash status registers intact")
     header, entry, _, dcd, boot_data, self_address, csf, _ = unpack_from("<8I", image, 0x1000)
     if (header, entry, dcd, self_address, csf) != (0x412000D1, base + 0x2000, 0, base + 0x1000, 0):
         raise ValueError("Invalid RT1010 IVT at 0x1000")

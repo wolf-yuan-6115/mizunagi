@@ -20,6 +20,7 @@ Plain `just build` with a fresh CMake cache produces the private bench image. It
 
 | CMake option | Purpose |
 | --- | --- |
+| `MIZUNAGI_FLASH_QUAD` | Use quad-output reads on the GD25Q16CEIGR at 30 MHz by default. Set `OFF` for single-lane board bring-up or recovery. |
 | `MIZUNAGI_RATE_MASK` | Hex bit mask in the rate order above. Default `0xff`. Use `0x02` for 48 kHz-only bring-up. |
 | `MIZUNAGI_USB_VID` and `MIZUNAGI_USB_PID` | Authorized four-digit hexadecimal USB IDs. |
 | `MIZUNAGI_AMP_ENABLED` | Enable headphone output with a measured jack polarity and `MIZUNAGI_VBUS_RECOVERY_QUALIFIED=ON`. Defaults to `OFF`. |
@@ -38,11 +39,14 @@ Install NXP's [SPSDK host tools](https://spsdk.readthedocs.io/en/stable/apps/sdp
 just flash /path/to/ivt_flashloader.bin
 ```
 
-The recipe loads the flashloader into RAM, configures it with the image's single-pad FCB, erases the 4 KiB sectors covered by the image, programs external NOR, and compares the readback. Reset in normal boot mode after verification.
+The recipe loads the flashloader into RAM. For a quad image it checks the flash JEDEC ID, sets the nonvolatile quad-enable bit if needed, and verifies both status bytes while preserving their protection bits. It then uses the image's FlexSPI Configuration Block (FCB) to erase the 4 KiB sectors covered by the image, program external NOR, and compare the readback. Reset in normal boot mode after verification. [GD25Q16C datasheet](https://cdn.sparkfun.com/assets/learn_tutorials/1/7/9/1/gd25q16c_v3_2_20210513-1668164.pdf#page=17)
+
+For initial board bring-up, use `just build -DMIZUNAGI_FLASH_QUAD=OFF` to test single-lane boot and recovery. If you program a quad image over SWD, ensure the flash already has the quad-enable bit set before booting it. The ROM USB recipe handles that step automatically.
 
 ## Hardware qualification pending
 
-- Confirm ROM recovery and cold XIP boot. Check the oscillator enable polarity, rail and reset guards, DPLL lock, and jack switch with the amp disabled. Scope I²S with known left/right samples that exercise the low-order bits. At 352.8 and 384 kHz, verify BCLK duty cycle and at least 4.1 ns setup and 2 ns hold at the DAC's rising BCLK edge. [ES9018K2M audio timing](https://www.esstech.com/wp-content/uploads/2024/09/ES9018K2M-Datasheet-v3.7.pdf#page=30)
+- Confirm ROM recovery and cold XIP boot in single-lane mode. With QE initially clear, flash a quad image over ROM USB, verify the readback, then power-cycle the board and confirm QE persists and cold boot uses all four flash data lines.
+- Check the oscillator enable polarity, rail and reset guards, DPLL lock, and jack switch with the amp disabled. Scope I²S with known left/right samples that exercise the low-order bits. At 352.8 and 384 kHz, verify BCLK duty cycle and at least 4.1 ns setup and 2 ns hold at the DAC's rising BCLK edge. [ES9018K2M audio timing](https://www.esstech.com/wp-content/uploads/2024/09/ES9018K2M-Datasheet-v3.7.pdf#page=30)
 - On Linux, confirm `480M` in `lsusb -t`. Use ALSA hardware playback (`hw:`) with `S32_LE` and two channels at all eight rates. Soak at 352.8 and 384 kHz for 30 minutes each. Use USB captures to check feedback, packet size, and uninterrupted playback while changing volume and LEDs. Inspect `mizunagi::counters` over SWD for USB transfer errors, malformed packets, ring overruns, underrun blocks, stream faults, VBUS latch events, and LED DMA errors. Record macOS and Windows results when tested.
 - Confirm the host mixer follows local volume-button changes and that USB volume and mute drive the ten-pixel white bar. Verify the inverted waveform and first-pixel timing while streaming. Include the 200 µs latch interval before another frame, including a blackout. Qualify headphone volume on a dummy load, including DC offset, pops, output level, plug removal, VBUS dips, rate changes, and resets.
 - While streaming with LED updates, inject a SAI eDMA channel 15 error and verify the amp request drops, the LEDs continue updating, and playback requalifies and resumes. Inject an LED eDMA channel 0 error during a frame and verify the SAI stream continues, the RGB line returns to idle, and the latest frame is retried after the refresh interval. Record both tests and the associated fault counters.

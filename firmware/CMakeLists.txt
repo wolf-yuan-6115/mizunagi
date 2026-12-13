@@ -70,6 +70,7 @@ target_include_directories(mizunagi.elf SYSTEM PRIVATE
 target_compile_definitions(mizunagi.elf PRIVATE
     CPU_MIMXRT1011DAE5A I2C_RETRY_TIMES=20000U
     XIP_EXTERNAL_FLASH=1 XIP_BOOT_HEADER_ENABLE=1 BOARD_FLASH_SIZE=0x200000U
+    MIZUNAGI_FLASH_QUAD=$<BOOL:${MIZUNAGI_FLASH_QUAD}>
     __START=Mizunagi_Start __STARTUP_CLEAR_BSS=1
 )
 target_compile_options(mizunagi.elf PRIVATE

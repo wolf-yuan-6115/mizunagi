@@ -1,5 +1,6 @@
 option(MIZUNAGI_RELEASE "Build an image intended for distribution" OFF)
 option(MIZUNAGI_BOARD_QUALIFIED "Board passed the documented power and audio qualification" OFF)
+option(MIZUNAGI_FLASH_QUAD "Use quad reads for the GD25Q16C boot flash" ON)
 option(MIZUNAGI_AMP_ENABLED "Enable headphone output for a qualified board" OFF)
 option(MIZUNAGI_VBUS_RECOVERY_QUALIFIED "Board passed the VBUS dip and supervisor recovery measurements" OFF)
 set(MIZUNAGI_JACK_INSERTED "" CACHE STRING "Measured HP_DET level for insertion (LOW or HIGH)")
