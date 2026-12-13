@@ -1,5 +1,7 @@
 # Mizunagi case
 
+![Exploded view of the Mizunagi case](../assets/mizunagi-case-exploded.jpg)
+
 The enclosure parts are designed for stereolithography (SLA) resin printing. We recommend [JLC3DP's SLA printing service](https://jlc3dp.com/capabilities/3d-printing-service/stereolithography).
 
 Import the STEP files into a CAD application to inspect the enclosure and its parts.
