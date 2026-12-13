@@ -1,0 +1,38 @@
+# Initial component pins from NXP's MCUXpresso SDK v26.09.00 manifest.
+manifest:
+  remotes:
+    - name: nxp-mcuxpresso
+      url-base: https://github.com/nxp-mcuxpresso
+  defaults:
+    remote: nxp-mcuxpresso
+  projects:
+    - name: core
+      repo-path: mcuxsdk-core
+      revision: c6f4223f45fdab59509f25ee3ea63a71bd29d8aa
+      path: mcuxsdk
+    - name: CMSIS
+      repo-path: mcu-sdk-cmsis
+      revision: dd88dfb6c36140c3f48a0aa545d386deae29e6c7
+      path: mcuxsdk/arch/arm/CMSIS
+    - name: mcu-sdk-examples
+      repo-path: mcuxsdk-examples
+      revision: 3151bc057b8924db54c7395d39b213c05ab94dc3
+      path: mcuxsdk/examples
+    - name: mcu-sdk-components
+      repo-path: mcux-component
+      revision: 12153a553bd811341fb5d9744e8dc33d32e89cfc
+      path: mcuxsdk/components
+    - name: mcuxsdk-tool-data
+      revision: e086f26f76db3c80c701d7324f2277a8fced4df8
+      path: mcuxsdk/tool_data
+    - name: mcux-devices-rt
+      revision: f7b174ef993614aaa3a23b3ca77a996c2211994c
+      path: mcuxsdk/devices/RT
+    - name: usb
+      repo-path: mcux-sdk-middleware-usb
+      revision: c69f96a42147e2077b155d982abe0199b43bad0c
+      path: mcuxsdk/middleware/usb
+    - name: mcu_bootloader
+      repo-path: mcuxsdk-middleware-bootloader
+      revision: 8168e84a6df194172c9e4bb47a5f1dcb6fb93b75
+      path: mcuxsdk/middleware/mcu_bootloader

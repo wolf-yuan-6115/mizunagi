@@ -12,7 +12,9 @@ just test
 just build
 ```
 
-West fetches the pinned MCUXpresso SDK 26.09.00 into `.deps/sdk`. The build produces `build/firmware/mizunagi.elf`, `mizunagi.map`, and `mizunagi.bin`. Every link checks the binary's FCB, IVT, and reset vectors. Use `just build --fresh` when switching compilers.
+`just bootstrap` uses `west.yml` to fetch the SDK repositories into `.deps/sdk`. The initial pins come from MCUXpresso SDK 26.09.00. To change a component version, edit its `revision` in `west.yml` and rerun `just bootstrap`.
+
+The build produces `build/firmware/mizunagi.elf`, `mizunagi.map`, and `mizunagi.bin`. Every link checks the binary's FCB, IVT, and reset vectors. Use `just build --fresh` when switching compilers.
 
 Plain `just build` with a fresh CMake cache produces the private bench image. It advertises all eight rates through 384 kHz with the headphone amp held off. The bus-powered descriptor requests 500 mA for the initial bench configuration. The DAC starts at −60 dB or the current volume if that is quieter. The measured volume limit applies throughout startup. [Shared private test VID/PID](https://pid.codes/1209/0001/)
 

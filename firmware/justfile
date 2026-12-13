@@ -6,12 +6,16 @@ default:
 bootstrap:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ ! -d .deps/sdk/.west ]]; then
-        west init -m https://github.com/nxp-mcuxpresso/mcuxsdk-manifests.git --mr v26.09.00 .deps/sdk
-    fi
+    mkdir -p .deps/sdk/manifest
+    cp west.yml .deps/sdk/manifest/
     cd .deps/sdk
-    test "$(git -C manifests rev-parse HEAD)" = 0a103dfa35e7d6ae1eabf516488259fb9b423075
-    west update --narrow core CMSIS mcu-sdk-examples mcu-sdk-components mcuxsdk-tool-data mcux-devices-rt usb mcu_bootloader
+    if [[ -d .west ]]; then
+        west config --local manifest.path manifest
+        west config --local manifest.file west.yml
+    else
+        west init -l manifest
+    fi
+    west update --narrow
 
 build *cmake_args:
     #!/usr/bin/env bash
