@@ -105,6 +105,56 @@ void controls_test()
     }
 }
 
+void jack_wrap_test()
+{
+    JackDetect jack;
+    jack.edge(0xfffffff5u);
+    assert(!jack.confirmed(true, 8));
+    assert(jack.confirmed(true, 9));
+    assert(jack.confirmed(true, 0x80000009u));
+    assert(jack.confirmed(true, 8)); // After another wrap, insertion stays latched.
+    jack.edge(10);
+    assert(!jack.confirmed(false, 10));
+    jack.edge(11);
+    assert(!jack.confirmed(true, 30));
+    assert(jack.confirmed(true, 31));
+}
+
+void led_timing_test()
+{
+    LedFrames frames;
+    assert(frames.ready(0xfffffffdu, 8));
+    frames.start(0xfffffffdu, 8);
+    assert(!frames.timed_out(0xffffffffu));
+    assert(frames.timed_out(0));
+    // DMA completed before a tick and the line was driven idle just after it.
+    frames.finish(0xffffffffu, true);
+    assert(!frames.ready(0xffffffffu, 0));
+    assert(!frames.ready(0, 0));
+    assert(frames.ready(1, 0));
+    assert(!frames.ready(1, 2));
+    assert(!frames.ready(30, 2));
+    assert(!frames.ready(31, 8)); // Retire refresh while the content stays the same.
+    assert(frames.ready(0x8000001fu, 2));
+    assert(frames.ready(30, 2)); // Both guards stay retired after another wrap.
+}
+
+void led_retry_test()
+{
+    LedFrames frames;
+    frames.start(0xfffffff0u, 2);
+    frames.finish(0xfffffff1u, true);
+    assert(frames.ready(0xfffffff3u, 0));
+    frames.start(0xfffffff3u, 0);
+    frames.finish(0xfffffff4u, false);
+    assert(!frames.ready(21, 0));
+    assert(!frames.ready(21, 2));
+    assert(frames.ready(22, 2)); // Restore the latest frame even if it matched the old display.
+    frames.start(22, 2);
+    frames.finish(23, true);
+    assert(!frames.ready(57, 2));
+}
+
 void descriptor_test()
 {
     uac::Descriptors descriptors({0x1209, 1, 499});
@@ -172,13 +222,28 @@ public:
     void silence() override {}
     bool locked() const override { return lock; }
     std::uint32_t lock_sequence() const override { return lock_edges; }
-    bool data_ready() const override { return true; }
+    bool data_ready() const override { return prefilled; }
     void amp_off() override { amp = false; }
-    bool amp_on(std::uint32_t) override { amp = true; return true; }
+    AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) override
+    {
+        ++amp_attempts;
+        if (interlock != amp_interlock) {
+            return AmpEnable::request_changed;
+        }
+        assert(qualified_lock == lock_edges && lock);
+        amp = true;
+        if (flap_at_enable) {
+            lock_edges += 2;
+            amp_off();
+            flap_at_enable = false;
+            return AmpEnable::lock_changed;
+        }
+        return AmpEnable::enabled;
+    }
 
     std::vector<unsigned> events;
-    unsigned running_rate{}, bias_commands{}, lock_edges{}, last_attenuation{};
-    bool amp{}, muted{true}, lock{true}, identified{true};
+    unsigned running_rate{}, bias_commands{}, lock_edges{}, last_attenuation{}, amp_attempts{}, amp_interlock{};
+    bool amp{}, flap_at_enable{}, muted{true}, lock{true}, identified{true}, prefilled{true};
 };
 
 void playback_test()
@@ -229,6 +294,86 @@ void playback_test()
     assert(hw.events.back() == 1);
 }
 
+void late_pcm_test()
+{
+    Volume volume(120);
+    FakeBoard hw;
+    hw.prefilled = false;
+    Playback playback(hw, volume, true);
+    const PlaybackRequest request{find_rate(48000), 1, 0, 0, true};
+    for (unsigned ms = 0; ms <= 400; ++ms) {
+        playback.service(ms, request);
+    }
+    assert(hw.running_rate == 48000 && hw.muted && !hw.amp && hw.events.size() == 5);
+
+    hw.lock = false;
+    ++hw.lock_edges;
+    playback.service(401, request);
+    playback.service(639, request);
+    hw.lock = true;
+    ++hw.lock_edges;
+    playback.service(640, request);
+    playback.service(650, request);
+    playback.service(660, request);
+    assert(hw.running_rate == 48000 && hw.muted && !hw.amp && hw.events.size() == 5);
+
+    // The elapsed bias guard stays retired past the signed timer comparison range.
+    constexpr unsigned late = 0x80000300u;
+    hw.prefilled = true;
+    playback.service(late, request);
+    assert(hw.amp && hw.muted);
+    playback.service(late + 35, request);
+    playback.service(late + 36, request);
+    assert(hw.amp && !hw.muted && hw.events.size() == 5);
+}
+
+void amp_interlock_test()
+{
+    Volume volume(120);
+    FakeBoard hw;
+    hw.amp_interlock = 1;
+    hw.flap_at_enable = true;
+    Playback playback(hw, volume, true);
+    PlaybackRequest request{find_rate(48000), 1, 0, 0, true};
+    for (unsigned ms = 0; ms <= 155; ++ms) {
+        playback.service(ms, request);
+    }
+    assert(hw.amp_attempts == 1 && !hw.amp); // Stale request rejected at enable.
+    request.interlock = hw.amp_interlock;
+    playback.service(156, request);
+    assert(hw.amp_attempts == 2 && !hw.amp && hw.lock_edges == 2);
+    for (unsigned ms = 157; ms < 167; ++ms) {
+        playback.service(ms, request);
+        assert(!hw.amp && hw.muted);
+    }
+    playback.service(167, request);
+    assert(hw.amp_attempts == 3 && hw.amp && hw.muted);
+    playback.service(202, request);
+    playback.service(203, request);
+    assert(hw.amp && !hw.muted && hw.events.size() == 5);
+}
+
+void cold_restart_wrap_test()
+{
+    Volume volume(120);
+    FakeBoard hw;
+    Playback playback(hw, volume, false);
+    constexpr std::uint32_t start = 0xfffffe70u;
+    const PlaybackRequest request{find_rate(48000), 1};
+    for (unsigned ms = 0; ms < 220; ++ms) {
+        playback.service(start + ms, request);
+    }
+    for (unsigned ms = 220; ms <= 350; ++ms) {
+        playback.service(start + ms, {});
+    }
+    assert(hw.running_rate == 0 && hw.events.size() == 10);
+    playback.service(start + 449, request);
+    assert(hw.events.size() == 10);
+    playback.service(start + 450, {});
+    playback.service(start + 450 + 0x80000000u, request);
+    assert(hw.events.size() == 11 && hw.events.back() == 1);
+}
+
 void fault_and_bench_test()
 {
     Volume volume(160);
@@ -256,6 +401,12 @@ int main()
     clock_test();
     descriptor_test();
     controls_test();
+    jack_wrap_test();
+    led_timing_test();
+    led_retry_test();
     playback_test();
+    late_pcm_test();
+    amp_interlock_test();
+    cold_restart_wrap_test();
     fault_and_bench_test();
 }

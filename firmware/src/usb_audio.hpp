@@ -16,7 +16,7 @@ public:
     void irq();
     void sample_vbus();
     bool awake() const;
-    PlaybackRequest request(bool plug_confirmed) const;
+    PlaybackRequest request() const;
     void local_volume_changed();
 
     usb_status_t event(usb_device_handle handle, std::uint32_t event);

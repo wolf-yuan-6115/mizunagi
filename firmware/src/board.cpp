@@ -123,6 +123,7 @@ void Board::initialize()
     NVIC_SetPriority(SAI1_IRQn, 1);
     NVIC_EnableIRQ(SAI1_IRQn);
 
+    jack_.edge(milliseconds());
     GPIO1->EDGE_SEL = GPIO1->EDGE_SEL | jack_pin | lock_pin;
     GPIO1->ISR = jack_pin | lock_pin;
     GPIO1->IMR = GPIO1->IMR | jack_pin | lock_pin;
@@ -142,10 +143,10 @@ bool Board::jack_inserted() const
     return ((GPIO1->PSR & jack_pin) != 0) == jack_active_high_;
 }
 
-bool Board::jack_confirmed() const
+bool Board::jack_confirmed()
 {
-    const auto time = jack_changed_at_.load(std::memory_order_relaxed);
-    return jack_inserted() && static_cast<std::int32_t>(milliseconds() - time) >= 20;
+    InterruptGuard guard;
+    return jack_.confirmed(jack_inserted() && (GPIO1->ISR & jack_pin) == 0, milliseconds());
 }
 
 bool Board::button_pressed(unsigned pin)
@@ -303,7 +304,7 @@ void Board::silence()
     primed_.store(false, std::memory_order_release);
 }
 
-bool Board::locked() const { return (GPIO1->PSR & lock_pin) != 0; }
+bool Board::locked() const { return (GPIO1->PSR & lock_pin) != 0 && (GPIO1->ISR & lock_pin) == 0; }
 std::uint32_t Board::lock_sequence() const { return lock_sequence_.load(std::memory_order_relaxed); }
 bool Board::data_ready() const { return primed_.load(std::memory_order_acquire); }
 
@@ -312,14 +313,22 @@ void Board::amp_off()
     GPIO1->DR_CLEAR = amp_pin;
 }
 
-bool Board::amp_on(std::uint32_t interlock)
+AmpEnable Board::amp_on(std::uint32_t interlock, std::uint32_t qualified_lock)
 {
     InterruptGuard guard;
-    if (!amp_enabled_ || interlock != this->interlock() || !vbus_valid() || !jack_inserted() || !locked()) {
-        return false;
+    if (!amp_enabled_ || interlock != this->interlock() || !vbus_valid() || !jack_confirmed()) {
+        return AmpEnable::request_changed;
+    }
+    if (qualified_lock != lock_sequence() || !locked()) {
+        return AmpEnable::lock_changed;
     }
     GPIO1->DR_SET = amp_pin;
-    return true;
+    __DSB();
+    if (!locked()) {
+        amp_off();
+        return AmpEnable::lock_changed;
+    }
+    return AmpEnable::enabled;
 }
 
 void Board::revoke_amp_permission()
@@ -374,7 +383,7 @@ void Board::audio_error()
 
 void Board::jack_edge()
 {
-    jack_changed_at_.store(milliseconds(), std::memory_order_relaxed);
+    jack_.edge(milliseconds());
     if (amp_enabled_ && (!jack_inserted() || (GPIO1->DR & amp_pin))) {
         unsafe_stop();
     }

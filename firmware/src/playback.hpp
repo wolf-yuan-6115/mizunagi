@@ -5,6 +5,7 @@
 namespace mizunagi {
 
 enum class Output { avdd, dvdd, mclk, analog, reset };
+enum class AmpEnable { enabled, request_changed, lock_changed };
 
 class PlaybackHardware {
 public:
@@ -21,7 +22,7 @@ public:
     virtual std::uint32_t lock_sequence() const = 0;
     virtual bool data_ready() const = 0;
     virtual void amp_off() = 0;
-    virtual bool amp_on(std::uint32_t interlock) = 0;
+    virtual AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) = 0;
 };
 
 struct PlaybackRequest {
@@ -41,12 +42,14 @@ public:
 
 private:
     enum class State {
-        off, avdd_wait, dvdd_wait, reset_wait, probe, qualify, amp_wait, running,
+        off, avdd_wait, dvdd_wait, reset_wait, probe, qualify, prefill, amp_wait, running,
         warm_wait, amp_off_guard, bias_down, rail_guard,
     };
 
     void begin_shutdown(std::uint32_t now);
     void restart_sai(std::uint32_t now, const PlaybackRequest& request);
+    void qualify_lock(std::uint32_t now);
+    bool qualified_lock_present() const;
     void switch_off_rails(std::uint32_t now);
     void fault(std::uint32_t now);
 
@@ -66,6 +69,7 @@ private:
     std::uint32_t ramp_at_{};
     std::uint8_t applied_attenuation_{startup_attenuation};
     bool off_guard_{};
+    bool bias_ramping_{};
     bool session_blocked_{};
     bool dac_ready_{};
     bool lock_seen_{};

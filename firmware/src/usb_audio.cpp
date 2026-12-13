@@ -127,11 +127,11 @@ bool UsbAudio::awake() const
     return high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_;
 }
 
-PlaybackRequest UsbAudio::request(bool plug_confirmed) const
+PlaybackRequest UsbAudio::request() const
 {
     InterruptGuard guard;
     const bool stream = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && alternate_;
-    return {stream ? rate_ : nullptr, session_, board_.stop_sequence(), board_.interlock(), plug_confirmed};
+    return {stream ? rate_ : nullptr, session_, board_.stop_sequence(), board_.interlock(), board_.jack_confirmed()};
 }
 
 void UsbAudio::local_volume_changed()

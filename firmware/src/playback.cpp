@@ -40,9 +40,19 @@ void Playback::restart_sai(std::uint32_t now, const PlaybackRequest& request)
         fault(now);
         return;
     }
+    qualify_lock(now);
+}
+
+void Playback::qualify_lock(std::uint32_t now)
+{
     lock_seen_ = false;
     deadline_ = now + 250;
     state_ = State::qualify;
+}
+
+bool Playback::qualified_lock_present() const
+{
+    return hw_.lock_sequence() == lock_sequence_ && hw_.locked();
 }
 
 void Playback::switch_off_rails(std::uint32_t now)
@@ -52,12 +62,16 @@ void Playback::switch_off_rails(std::uint32_t now)
     hw_.output(Output::mclk, false);
     hw_.output(Output::dvdd, false);
     dac_ready_ = false;
+    bias_ramping_ = false;
     deadline_ = now + 5;
     state_ = State::rail_guard;
 }
 
 void Playback::service(std::uint32_t now, const PlaybackRequest& request)
 {
+    if (bias_ramping_ && reached(now, bias_ready_at_)) {
+        bias_ramping_ = false;
+    }
     const bool force_stop = request.stop_sequence != stop_sequence_;
     stop_sequence_ = request.stop_sequence;
     const bool wanted = request.rate && (!analog_enabled_ || request.plug_confirmed) &&
@@ -91,7 +105,10 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
 
     switch (state_) {
     case State::off:
-        if (wanted && (!off_guard_ || reached(now, deadline_))) {
+        if (off_guard_ && reached(now, deadline_)) {
+            off_guard_ = false;
+        }
+        if (wanted && !off_guard_) {
             session_blocked_ = false;
             session_ = request.session;
             hw_.output(Output::avdd, true);
@@ -118,6 +135,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
         if (reached(now, deadline_)) {
             hw_.output(Output::reset, true);
             bias_ready_at_ = now + 120;
+            bias_ramping_ = true;
             deadline_ = now + 25;
             probe_at_ = now;
             state_ = State::probe;
@@ -146,26 +164,43 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
                 lock_sequence_ = lock_sequence;
                 lock_since_ = now;
             }
-            if (reached(now, lock_since_ + 10) && reached(now, bias_ready_at_) && hw_.data_ready()) {
-                if (analog_enabled_ && !hw_.amp_on(request.interlock)) {
-                    fault(now);
-                    break;
-                }
-                deadline_ = now + (analog_enabled_ ? 35 : 0);
-                state_ = State::amp_wait;
-                break;
-            }
         } else {
             lock_seen_ = false;
         }
-        if (reached(now, deadline_)) {
-            fault(now);
+        const auto locked_at = lock_since_ + 10;
+        if (!lock_seen_ || !reached(now, locked_at) || !reached(deadline_, locked_at)) {
+            if (reached(now, deadline_)) {
+                fault(now);
+            }
+            break;
         }
-        break;
+        state_ = State::prefill;
+        [[fallthrough]];
     }
+    case State::prefill:
+        if (!qualified_lock_present()) {
+            qualify_lock(now);
+            break;
+        }
+        if (bias_ramping_ || !hw_.data_ready()) {
+            break;
+        }
+        if (analog_enabled_) {
+            const auto result = hw_.amp_on(request.interlock, lock_sequence_);
+            if (result == AmpEnable::lock_changed) {
+                qualify_lock(now);
+            }
+            if (result != AmpEnable::enabled) {
+                break;
+            }
+        }
+        deadline_ = now + (analog_enabled_ ? 35 : 0);
+        state_ = State::amp_wait;
+        break;
     case State::amp_wait:
-        if (!hw_.locked()) {
-            fault(now);
+        if (!qualified_lock_present()) {
+            hw_.amp_off();
+            qualify_lock(now);
         } else if (reached(now, deadline_)) {
             const auto startup = volume_.startup_code();
             if (startup > applied_attenuation_) {

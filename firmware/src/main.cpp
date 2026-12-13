@@ -33,8 +33,8 @@ void firmware_main()
         if ((increase != decrease) && volume.step(increase)) {
             usb.local_volume_changed();
         }
-        playback.service(now, usb.request(board.jack_confirmed()));
-        leds.service(now, usb.awake() ? volume.bar() : 0);
+        playback.service(now, usb.request());
+        leds.service(usb.awake() ? volume.bar() : 0);
         __WFI();
     }
 }

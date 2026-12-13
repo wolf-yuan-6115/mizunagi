@@ -1,5 +1,6 @@
 #pragma once
 
+#include "controls.hpp"
 #include "playback.hpp"
 
 #include <optional>
@@ -36,7 +37,7 @@ public:
     void initialize();
 
     static std::uint32_t milliseconds();
-    bool jack_confirmed() const;
+    bool jack_confirmed();
     static bool button_pressed(unsigned pin);
     static bool vbus_valid();
 
@@ -53,7 +54,7 @@ public:
     std::uint32_t lock_sequence() const override;
     bool data_ready() const override;
     void amp_off() override;
-    bool amp_on(std::uint32_t interlock) override;
+    AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) override;
 
     // IRQ entry points clear the amp in hardware before publishing state to the foreground.
     void unsafe_stop();
@@ -81,7 +82,7 @@ private:
     std::atomic<std::uint32_t> safety_generation_{};
     std::atomic<std::uint32_t> stop_sequence_{};
     std::atomic<std::uint32_t> lock_sequence_{};
-    std::atomic<std::uint32_t> jack_changed_at_{};
+    JackDetect jack_;
     std::atomic<bool> accepting_{};
     std::atomic<bool> primed_{};
     unsigned block_frames_{};
