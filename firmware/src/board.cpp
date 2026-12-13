@@ -1,4 +1,5 @@
 #include "board.hpp"
+#include "led.hpp"
 
 #include "clock_config.h"
 #include "fsl_dmamux.h"
@@ -85,6 +86,15 @@ bool dac_transfer(std::uint8_t address, lpi2c_direction_t direction, std::uint8_
     return LPI2C_MasterTransferBlocking(LPI2C1, &transfer) == kStatus_Success;
 }
 
+void stop_audio_dma()
+{
+    DMAMUX_DisableChannel(DMAMUX, audio_channel);
+    EDMA_DisableChannelRequest(DMA0, audio_channel);
+    EDMA_DisableChannelInterrupts(DMA0, audio_channel, kEDMA_ErrorInterruptEnable);
+    EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_InterruptFlag | kEDMA_ErrorFlag | kEDMA_DoneFlag);
+    NVIC_ClearPendingIRQ(DMA15_IRQn);
+}
+
 } // namespace
 
 Counters counters;
@@ -113,6 +123,7 @@ void Board::initialize()
 
     edma_config_t dma_config{};
     EDMA_GetDefaultConfig(&dma_config);
+    dma_config.enableHaltOnError = false;
     EDMA_Init(DMA0, &dma_config);
     DMAMUX_Init(DMAMUX);
     DMAMUX_SetSource(DMAMUX, audio_channel, kDmaRequestMuxSai1Tx);
@@ -287,10 +298,7 @@ void Board::stop_sai()
     }
     i2s_pins(false);
     SAI1->TCSR = 0;
-    DMAMUX_DisableChannel(DMAMUX, audio_channel);
-    EDMA_DisableChannelRequest(DMA0, audio_channel);
-    EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_InterruptFlag | kEDMA_ErrorFlag);
-    NVIC_ClearPendingIRQ(DMA15_IRQn);
+    stop_audio_dma();
     NVIC_ClearPendingIRQ(SAI1_IRQn);
     SAI_Deinit(SAI1);
     CLOCK_DeinitAudioPll();
@@ -442,10 +450,14 @@ extern "C" void DMA15_IRQHandler()
 extern "C" void DMA_ERROR_IRQHandler()
 {
     if (DMA0->ERR & (1u << audio_channel)) {
-        EDMA_DisableChannelRequest(DMA0, audio_channel);
-        EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_ErrorFlag);
         board_instance->audio_error();
+        SAI_TxEnableDMA(SAI1, kSAI_FIFORequestDMAEnable, false);
+        SAI_TxDisableInterrupts(SAI1, kSAI_FIFOErrorInterruptEnable);
+        SAI_TxClearStatusFlags(SAI1, kSAI_FIFOErrorFlag);
+        stop_audio_dma();
+        NVIC_ClearPendingIRQ(SAI1_IRQn);
     }
+    LedStrip::handle_dma_error();
 }
 
 extern "C" void SAI1_IRQHandler()

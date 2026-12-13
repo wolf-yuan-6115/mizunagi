@@ -303,6 +303,10 @@ void playback_test()
     assert(hw.events.size() == 10);
     playback.service(448, request);
     assert(hw.events.back() == 1);
+    for (unsigned ms = 449; ms <= 639; ++ms) {
+        playback.service(ms, request);
+    }
+    assert(hw.running_rate == 384000 && hw.amp && !hw.muted);
 }
 
 void late_pcm_test()

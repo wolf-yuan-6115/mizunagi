@@ -13,6 +13,7 @@ namespace {
 constexpr unsigned led_channel = 0; // PIT 0 routes to a periodically triggered DMAMUX channel.
 constexpr std::uint32_t rgb_pin = 1u << 15;
 alignas(32) __attribute__((section(".dma"))) std::array<std::uint32_t, led_words> waveform;
+bool dma_failed; // Published by the error ISR and consumed with interrupts masked.
 
 } // namespace
 
@@ -35,6 +36,7 @@ void LedStrip::initialize()
 void LedStrip::start(std::uint8_t lit)
 {
     encode_led_frame(waveform, lit, rgb_pin);
+    InterruptGuard guard;
     EDMA_ResetChannel(DMA0, led_channel);
     edma_transfer_config_t transfer{};
     EDMA_PrepareTransfer(&transfer, waveform.data(), 4, const_cast<std::uint32_t*>(&GPIO1->DR_TOGGLE),
@@ -43,9 +45,10 @@ void LedStrip::start(std::uint8_t lit)
     GPIO1->DR_SET = rgb_pin;
     PIT_ClearStatusFlags(PIT, kPIT_Chnl_0, kPIT_TimerFlag);
     __DSB();
+    frames_.start(Board::milliseconds(), lit);
+    EDMA_EnableChannelInterrupts(DMA0, led_channel, kEDMA_ErrorInterruptEnable);
     DMAMUX_EnableChannel(DMAMUX, led_channel);
     EDMA_EnableChannelRequest(DMA0, led_channel);
-    frames_.start(Board::milliseconds(), lit);
     PIT_StartTimer(PIT, kPIT_Chnl_0);
 }
 
@@ -54,27 +57,44 @@ void LedStrip::stop()
     PIT_StopTimer(PIT, kPIT_Chnl_0);
     DMAMUX_DisableChannel(DMAMUX, led_channel);
     EDMA_DisableChannelRequest(DMA0, led_channel);
+    EDMA_DisableChannelInterrupts(DMA0, led_channel, kEDMA_ErrorInterruptEnable);
     GPIO1->DR_SET = rgb_pin;
     EDMA_ClearChannelStatusFlags(DMA0, led_channel, kEDMA_ErrorFlag | kEDMA_DoneFlag | kEDMA_InterruptFlag);
     __DSB();
 }
 
+void LedStrip::handle_dma_error()
+{
+    if (DMA0->ERR & (1u << led_channel)) {
+        stop();
+        dma_failed = true;
+    }
+}
+
 void LedStrip::service(std::uint8_t lit)
 {
-    const auto now = Board::milliseconds();
-    if (frames_.sending()) {
-        const auto status = EDMA_GetChannelStatusFlags(DMA0, led_channel);
-        const bool failed = (status & kEDMA_ErrorFlag) != 0;
-        const bool done = (status & kEDMA_DoneFlag) != 0 && !failed;
-        if (done || failed || frames_.timed_out(now)) {
-            stop();
-            frames_.finish(Board::milliseconds(), done);
-            if (!done) {
-                counters.led_errors = counters.led_errors + 1;
-            }
+    if (!frames_.sending()) {
+        if (frames_.ready(Board::milliseconds(), lit)) {
+            start(lit);
         }
-    } else if (frames_.ready(now, lit)) {
-        start(lit);
+        return;
+    }
+
+    bool done;
+    {
+        InterruptGuard guard;
+        const auto status = EDMA_GetChannelStatusFlags(DMA0, led_channel);
+        const bool failed = dma_failed || (status & kEDMA_ErrorFlag) != 0;
+        done = (status & kEDMA_DoneFlag) != 0 && !failed;
+        if (!done && !failed && !frames_.timed_out(Board::milliseconds())) {
+            return;
+        }
+        stop();
+        dma_failed = false;
+    }
+    frames_.finish(Board::milliseconds(), done);
+    if (!done) {
+        counters.led_errors = counters.led_errors + 1;
     }
 }
 
