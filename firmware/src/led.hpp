@@ -7,14 +7,15 @@ namespace mizunagi {
 class LedStrip {
 public:
     void initialize();
-    void service(std::uint8_t lit);
+    void service(const LedFrame& frame, bool blackout);
     static void handle_dma_error();
 
 private:
-    void start(std::uint8_t lit);
+    void start(const LedFrame& frame);
     static void stop();
 
     LedFrames frames_;
+    bool blackout_requested_{};
 };
 
 } // namespace mizunagi

@@ -5,11 +5,96 @@
 namespace mizunagi {
 namespace {
 
-constexpr unsigned led_refresh_ms = 34;
+constexpr std::uint8_t brightness = 51;
+constexpr Rgb white{brightness, brightness, brightness};
+constexpr Rgb red{brightness, 0, 0};
+constexpr Rgb cyan{0, brightness, brightness};
+constexpr unsigned volume_fade_ms = 130;
+constexpr unsigned overlay_fade_ms = 100;
+constexpr unsigned overlay_hold_ms = 1500;
+constexpr unsigned boot_sweep_ms = 570;
+constexpr unsigned boot_ms = boot_sweep_ms + volume_fade_ms;
+constexpr unsigned intro_effect_ms = 800;
+constexpr unsigned intro_fade_ms = 200;
 
 bool reached(std::uint32_t now, std::uint32_t deadline)
 {
     return static_cast<std::int32_t>(now - deadline) >= 0;
+}
+
+Rgb mix(Rgb from, Rgb to, unsigned elapsed, unsigned duration)
+{
+    const auto channel = [=](unsigned a, unsigned b) {
+        return static_cast<std::uint8_t>((a * (duration - elapsed) + b * elapsed + duration / 2) / duration);
+    };
+    return {channel(from.red, to.red), channel(from.green, to.green), channel(from.blue, to.blue)};
+}
+
+LedFrame mix(const LedFrame& from, const LedFrame& to, unsigned elapsed, unsigned duration)
+{
+    LedFrame result;
+    for (unsigned i = 0; i < led_count; ++i) {
+        result[i] = mix(from[i], to[i], elapsed, duration);
+    }
+    return result;
+}
+
+LedFrame bar(unsigned steps, Rgb color)
+{
+    LedFrame frame;
+    for (auto& pixel : frame) {
+        const auto level = std::min(steps, 5u);
+        pixel = mix(Rgb{}, color, level, 5);
+        steps -= level;
+    }
+    return frame;
+}
+
+LedFrame meter(std::uint32_t peak)
+{
+    // Q31 magnitudes at -60, -54, ..., -6 dBFS.
+    constexpr std::array<std::uint32_t, led_count> thresholds{
+        2147484, 4284793, 8549286, 17058069, 34035322,
+        67909396, 135497058, 270352174, 539423504, 1076291389,
+    };
+    constexpr Rgb green{0, brightness, 0};
+    constexpr Rgb yellow{brightness, 34, 0};
+    LedFrame frame{};
+    for (unsigned i = 0; i < led_count && peak >= thresholds[i]; ++i) {
+        frame[i] = i < 6 ? green : (i < 9 ? yellow : red);
+    }
+    return frame;
+}
+
+LedFrame boot_sweep(unsigned elapsed)
+{
+    // Move the head from pixel 9 to just past pixel 0 so the tail can exit.
+    constexpr int pixel_width = 100;
+    constexpr int tail_width = 3 * pixel_width;
+    const int head = 9 * pixel_width - static_cast<int>(elapsed * 12 * pixel_width / boot_sweep_ms);
+    LedFrame frame;
+    for (unsigned i = 0; i < led_count; ++i) {
+        const int distance = static_cast<int>(i) * pixel_width - head;
+        const int intensity = distance < 0 ? pixel_width + distance :
+                             (tail_width - distance) / 3;
+        frame[i] = mix(Rgb{}, white, std::clamp(intensity, 0, pixel_width), pixel_width);
+    }
+    return frame;
+}
+
+LedFrame vu_intro(unsigned elapsed)
+{
+    constexpr unsigned pulse_ms = intro_effect_ms / 2;
+    const unsigned pulse = elapsed % pulse_ms;
+    LedFrame frame{};
+    for (unsigned pair = 0; pair < led_count / 2; ++pair) {
+        const unsigned starts = pair * 36;
+        const auto attack = std::clamp(static_cast<int>(pulse) - static_cast<int>(starts), 0, 54);
+        const auto release = std::min(pulse_ms - pulse, 150u);
+        const auto color = mix(Rgb{}, cyan, std::min<unsigned>(attack * 150 / 54, release), 150);
+        frame[4 - pair] = frame[5 + pair] = color;
+    }
+    return frame;
 }
 
 } // namespace
@@ -41,7 +126,101 @@ bool JackDetect::confirmed(bool inserted, std::uint32_t now)
     return inserted && confirmed_;
 }
 
-bool LedFrames::ready(std::uint32_t now, std::uint8_t lit)
+LedFrame LedDisplay::update(std::uint32_t now, bool awake, bool mode_pressed, std::uint8_t attenuation,
+                            bool muted, std::uint32_t peak)
+{
+    const bool adjusted = attenuation_ && *attenuation_ != attenuation;
+    attenuation_ = attenuation;
+    const unsigned elapsed = now - last_update_;
+    last_update_ = now;
+
+    const unsigned steps = (50u * (255 - std::max(attenuation, loudest_))) / std::max(1, 255 - loudest_);
+    const auto target = muted ? LedFrame{} : bar(steps, steps >= 35 ? red : white);
+    volume_fade_ms_ += std::min(elapsed, volume_fade_ms - volume_fade_ms_);
+    const auto volume = volume_fade_ms_ == volume_fade_ms ? volume_target_ :
+        mix(volume_from_, volume_target_, volume_fade_ms_, volume_fade_ms);
+    if (target != volume_target_) {
+        volume_from_ = volume;
+        volume_target_ = target;
+        volume_fade_ms_ = 0;
+    }
+
+    if (!awake) {
+        boot_started_.reset();
+        intro_started_.reset();
+        volume_changed_at_.reset();
+        volume_during_intro_ = false;
+        overlay_progress_ = 0;
+        return {};
+    }
+
+    if (!boot_played_) {
+        boot_played_ = true;
+        boot_started_ = now;
+    }
+    if (boot_started_) {
+        const unsigned age = now - *boot_started_;
+        if (age < boot_sweep_ms) {
+            return boot_sweep(age);
+        }
+        if (age < boot_ms) {
+            return mix({}, volume, age - boot_sweep_ms, volume_fade_ms);
+        }
+        boot_started_.reset();
+    }
+
+    if (mode_pressed) {
+        constexpr std::array modes{Mode::volume, Mode::vu};
+        const auto index = std::ranges::find(modes, mode_) - modes.begin();
+        mode_ = modes[(index + 1) % modes.size()];
+        intro_started_ = now;
+        volume_changed_at_.reset();
+        volume_during_intro_ = false;
+        overlay_progress_ = 0;
+    }
+    const auto vu = meter(muted ? 0 : peak);
+    if (intro_started_) {
+        const unsigned age = now - *intro_started_;
+        volume_during_intro_ |= adjusted && mode_ == Mode::vu;
+        if (age < intro_effect_ms) {
+            return mode_ == Mode::volume ? bar(age * 50 / intro_effect_ms, white) : vu_intro(age);
+        }
+        if (age < intro_effect_ms + intro_fade_ms) {
+            const auto end = mode_ == Mode::volume ? bar(50, white) : LedFrame{};
+            return mix(end, mode_ == Mode::volume ? volume : vu, age - intro_effect_ms, intro_fade_ms);
+        }
+        intro_started_.reset();
+    }
+    if (mode_ == Mode::volume) {
+        return volume;
+    }
+
+    // Advance in the previous direction before handling new input, so a reversal is continuous.
+    if (volume_changed_at_) {
+        const unsigned previous_age = now - elapsed - *volume_changed_at_;
+        const unsigned hold_remaining = overlay_hold_ms - previous_age;
+        overlay_progress_ += std::min({elapsed, hold_remaining, 2 * overlay_fade_ms - overlay_progress_});
+        if (elapsed >= hold_remaining) {
+            volume_changed_at_.reset();
+            overlay_progress_ -= std::min(elapsed - hold_remaining, overlay_progress_);
+        }
+    } else {
+        overlay_progress_ -= std::min(elapsed, overlay_progress_);
+    }
+    if (adjusted || volume_during_intro_) {
+        volume_changed_at_ = now;
+        volume_during_intro_ = false;
+    }
+    if (overlay_progress_ == 0) {
+        return vu;
+    }
+    if (overlay_progress_ <= overlay_fade_ms) {
+        return mix(vu, {}, overlay_progress_, overlay_fade_ms);
+    }
+    return mix({}, volume, overlay_progress_ - overlay_fade_ms, overlay_fade_ms);
+}
+
+bool LedFrames::ready(std::uint32_t now, const LedFrame& frame, bool blackout)
 {
     if (latch_until_ && reached(now, *latch_until_)) {
         latch_until_.reset();
@@ -49,13 +228,12 @@ bool LedFrames::ready(std::uint32_t now, std::uint8_t lit)
     if (next_update_ && reached(now, *next_update_)) {
         next_update_.reset();
     }
-    // Blackout can bypass the refresh interval after a successful frame.
-    return !sending() && !latch_until_ && shown_ != lit && (!next_update_ || (lit == 0 && shown_));
+    return !sending() && !latch_until_ && shown_ != frame && (!next_update_ || (blackout && !failed_blackout_));
 }
 
-void LedFrames::start(std::uint32_t now, std::uint8_t lit)
+void LedFrames::start(std::uint32_t now, const LedFrame& frame)
 {
-    pending_ = lit;
+    pending_ = frame;
     deadline_ = now + 3;
     next_update_ = now + led_refresh_ms;
 }
@@ -71,23 +249,29 @@ void LedFrames::finish(std::uint32_t idle_at, bool success)
     latch_until_ = idle_at + 2;
     if (success) {
         shown_ = pending_;
+        failed_blackout_ = false;
     } else {
         shown_.reset();
+        failed_blackout_ = pending_ == LedFrame{};
         next_update_ = idle_at + led_refresh_ms;
     }
     pending_.reset();
 }
 
-void encode_led_frame(std::span<std::uint32_t, led_words> waveform, unsigned lit, std::uint32_t pin)
+void encode_led_frame(std::span<std::uint32_t, led_words> waveform, const LedFrame& frame, std::uint32_t pin)
 {
-    std::ranges::fill(waveform, 0);
     for (unsigned led = 0; led < led_count; ++led) {
+        const auto& pixel = frame[led];
+        const unsigned grb = (unsigned{pixel.green} << 16) | (unsigned{pixel.red} << 8) | pixel.blue;
         for (unsigned bit = 0; bit < 24; ++bit) {
             // GRB, MSB first. The inversion makes each first toggle a rising LED input edge.
-            const bool one = led < lit && (51 & (0x80 >> (bit % 8))) != 0;
+            const bool one = (grb & (0x800000u >> bit)) != 0;
             const auto slot = (led * 24 + bit) * 5;
             waveform[slot] = pin;
-            waveform[slot + (one ? 3 : 1)] = pin;
+            waveform[slot + 1] = one ? 0 : pin;
+            waveform[slot + 2] = 0;
+            waveform[slot + 3] = one ? pin : 0;
+            waveform[slot + 4] = 0;
         }
     }
 }

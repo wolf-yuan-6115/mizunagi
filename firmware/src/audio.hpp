@@ -43,6 +43,20 @@ struct StereoFrame {
 static_assert(sizeof(StereoFrame) == 8);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 
+class StereoPeak {
+public:
+    // The caller supplies complete stereo frames and serializes producer and consumer access.
+    void add(std::span<const std::byte> packet);
+    std::uint32_t sample(std::uint32_t now, unsigned interval_ms);
+    void reset() { *this = {}; }
+
+private:
+    std::uint32_t pending_{};
+    std::uint32_t displayed_{};
+    std::uint32_t sampled_at_{};
+    bool sampled_{};
+};
+
 class PcmRing {
 public:
     static constexpr unsigned capacity = 2048;
@@ -86,7 +100,6 @@ inline constexpr std::uint8_t startup_attenuation = 120;
 inline constexpr int db_step = 128; // USB volume is signed in units of 1/256 dB.
 
 std::uint8_t usb_attenuation(std::int16_t volume, std::uint8_t loudest);
-std::uint8_t volume_bar(std::uint8_t attenuation, std::uint8_t loudest);
 
 class Volume {
 public:
@@ -99,7 +112,6 @@ public:
     std::uint8_t attenuation() const { return attenuation_.load(std::memory_order_relaxed); }
     std::int16_t usb_volume() const { return -attenuation() * db_step; }
     std::int16_t usb_maximum() const { return -loudest_ * db_step; }
-    std::uint8_t bar() const { return muted() ? 0 : volume_bar(attenuation(), loudest_); }
     bool muted() const { return muted_.load(std::memory_order_relaxed); }
     void set_mute(bool mute) { muted_.store(mute, std::memory_order_relaxed); }
     void set_usb_volume(std::int16_t value);

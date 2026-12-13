@@ -14,7 +14,8 @@ void firmware_main()
     UsbAudio usb(board, volume, settings::identity, settings::rate_mask);
     Playback playback(board, volume, settings::amp_enabled);
     LedStrip leds;
-    DebouncedButton up, down;
+    LedDisplay display(settings::loudest);
+    DebouncedButton up, down, mode;
 
     board.initialize();
     leds.initialize();
@@ -30,11 +31,14 @@ void firmware_main()
         const auto now = Board::milliseconds();
         const bool increase = up.pressed(Board::button_pressed(18), now);
         const bool decrease = down.pressed(Board::button_pressed(17), now);
+        const bool change_mode = mode.pressed(Board::button_pressed(16), now);
         if ((increase != decrease) && volume.step(increase)) {
             usb.local_volume_changed();
         }
         playback.service(now, usb.request());
-        leds.service(usb.awake() ? volume.bar() : 0);
+        const auto state = usb.display_state(now);
+        leds.service(display.update(now, state.awake, change_mode, state.attenuation, state.muted, state.peak),
+                     !state.awake);
         __WFI();
     }
 }

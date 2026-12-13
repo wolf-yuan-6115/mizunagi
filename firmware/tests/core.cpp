@@ -4,6 +4,7 @@
 #include "playback.hpp"
 #include "usb_vbus.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <limits>
@@ -71,11 +72,11 @@ void controls_test()
     assert(volume.attenuation() == 126 && volume.startup_code() == 126);
     assert(volume.step(true) && volume.usb_volume() == -62 * 256);
     volume.set_usb_volume(0);
-    assert(volume.attenuation() == 40 && !volume.step(true) && volume.bar() == 10);
+    assert(volume.attenuation() == 40 && !volume.step(true));
     volume.set_mute(true);
-    assert(volume.bar() == 0);
+    assert(volume.muted());
     volume.set_mute(false);
-    assert(volume.bar() == 10 && volume.usb_volume() == -20 * 256);
+    assert(!volume.muted() && volume.usb_volume() == -20 * 256);
 
     DebouncedButton button;
     assert(!button.pressed(true, 0xfffffff0));
@@ -91,7 +92,8 @@ void controls_test()
 
     constexpr std::uint32_t pin = 1u << 15;
     std::array<std::uint32_t, led_words> waveform;
-    encode_led_frame(waveform, 3, pin);
+    const LedFrame pixels{{{51, 0, 0}, {0, 51, 0}, {0, 0, 51}, {7, 13, 23}}};
+    encode_led_frame(waveform, pixels, pin);
     for (unsigned led = 0; led < led_count; ++led) {
         for (unsigned color = 0; color < 3; ++color) {
             unsigned byte = 0;
@@ -101,7 +103,9 @@ void controls_test()
                 assert(waveform[offset + 1] + waveform[offset + 3] == pin);
                 byte = 2 * byte + (waveform[offset + 3] == pin);
             }
-            assert(byte == (led < 3 ? 51u : 0u));
+            const auto pixel = pixels[led];
+            const std::array grb{pixel.green, pixel.red, pixel.blue};
+            assert(byte == grb[color]);
         }
     }
 }
@@ -123,37 +127,152 @@ void jack_wrap_test()
 
 void led_timing_test()
 {
+    constexpr LedFrame white{{{51, 51, 51}}}, red{{{51, 0, 0}}}, black{};
     LedFrames frames;
-    assert(frames.ready(0xfffffffdu, 8));
-    frames.start(0xfffffffdu, 8);
+    assert(frames.ready(0xfffffffdu, white));
+    frames.start(0xfffffffdu, white);
     assert(!frames.timed_out(0xffffffffu));
     assert(frames.timed_out(0));
     // DMA completed before a tick and the line was driven idle just after it.
     frames.finish(0xffffffffu, true);
-    assert(!frames.ready(0xffffffffu, 0));
-    assert(!frames.ready(0, 0));
-    assert(frames.ready(1, 0));
-    assert(!frames.ready(1, 2));
-    assert(!frames.ready(30, 2));
-    assert(!frames.ready(31, 8)); // Retire refresh while the content stays the same.
-    assert(frames.ready(0x8000001fu, 2));
-    assert(frames.ready(30, 2)); // Both guards stay retired after another wrap.
+    assert(!frames.ready(0xffffffffu, black, true));
+    assert(!frames.ready(0, black, true));
+    assert(frames.ready(1, black, true));
+    assert(!frames.ready(1, red));
+    assert(!frames.ready(30, red));
+    assert(!frames.ready(31, white)); // Retire refresh while the content stays the same.
+    assert(frames.ready(0x8000001fu, red));
+    assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
 }
 
 void led_retry_test()
 {
+    constexpr LedFrame white{{{51, 51, 51}}}, black{};
     LedFrames frames;
-    frames.start(0xfffffff0u, 2);
+    frames.start(0xfffffff0u, white);
     frames.finish(0xfffffff1u, true);
-    assert(frames.ready(0xfffffff3u, 0));
-    frames.start(0xfffffff3u, 0);
+    assert(frames.ready(0xfffffff3u, black, true));
+    frames.start(0xfffffff3u, black);
     frames.finish(0xfffffff4u, false);
-    assert(!frames.ready(21, 0));
-    assert(!frames.ready(21, 2));
-    assert(frames.ready(22, 2)); // Restore the latest frame even if it matched the old display.
-    frames.start(22, 2);
+    assert(!frames.ready(21, black, true));
+    assert(!frames.ready(21, white));
+    assert(frames.ready(22, white)); // Restore the latest frame even if it matched the old display.
+    frames.start(22, white);
     frames.finish(23, true);
-    assert(!frames.ready(57, 2));
+    assert(!frames.ready(57, white));
+    frames.start(57, white);
+    frames.finish(58, false);
+    assert(!frames.ready(59, black, true));
+    assert(frames.ready(60, black, true));
+}
+
+void stereo_peak_test()
+{
+    StereoPeak peak;
+    assert(peak.sample(0xfffffff0, led_refresh_ms) == 0);
+    constexpr std::array left{StereoFrame{-400, 0}};
+    constexpr std::array right{StereoFrame{0, 600}};
+    peak.add(std::as_bytes(std::span{left}));
+    assert(peak.sample(17, led_refresh_ms) == 0);
+    assert(peak.sample(18, led_refresh_ms) == 400);
+    peak.add(std::as_bytes(std::span{right}));
+    peak.add(std::as_bytes(std::span{left}));
+    assert(peak.sample(52, led_refresh_ms) == 600);
+    constexpr std::array opposite{StereoFrame{12345, -12345}};
+    peak.add(std::as_bytes(std::span{opposite}));
+    assert(peak.sample(86, led_refresh_ms) == 12345);
+    constexpr std::array full{StereoFrame{std::numeric_limits<std::int32_t>::max(),
+                                          std::numeric_limits<std::int32_t>::min()}};
+    peak.add(std::as_bytes(std::span{full}));
+    assert(peak.sample(120, led_refresh_ms) == 0x80000000u);
+    assert(peak.sample(154, led_refresh_ms) == 0);
+    peak.add(std::as_bytes(std::span{full}));
+    peak.reset();
+    assert(peak.sample(155, led_refresh_ms) == 0);
+}
+
+void volume_display_test()
+{
+    constexpr Rgb white{51, 51, 51}, red{51, 0, 0}, off{};
+    LedDisplay display(55);
+    assert(display.update(0, false, false, 119, false, 0) == LedFrame{});
+    const auto start = display.update(100, true, false, 119, false, 0);
+    assert(start.back() == white && start.front() == off);
+    const auto end = display.update(550, true, true, 119, false, 0);
+    assert(end.back() == off && end.front().red > 0);
+
+    auto frame = display.update(800, true, false, 119, false, 0); // Step 34.
+    assert(frame[0] == white && frame[6].red == 41 && frame[7] == off);
+    display.update(810, true, false, 115, false, 0);
+    frame = display.update(875, true, false, 115, false, 0);
+    assert(frame[0].red == 51 && frame[0].green > 0 && frame[0].green < 51);
+    frame = display.update(940, true, false, 115, false, 0); // Step 35.
+    assert(frame[0] == red && frame[6] == red && frame[7] == off);
+    display.update(950, true, false, 111, false, 0);
+    frame = display.update(1080, true, false, 111, false, 0); // Step 36.
+    assert((frame[6] == red && frame[7] == Rgb{10, 0, 0}));
+    display.update(1090, true, false, 119, false, 0);
+    frame = display.update(1155, true, false, 119, false, 0);
+    assert(frame[0].green > 0 && frame[0].green < 51);
+    assert(display.update(1220, true, false, 119, false, 0)[0] == white);
+    display.update(1300, true, false, 119, true, 0);
+    assert(display.update(1365, true, false, 119, true, 0)[0].red == 26);
+    assert(display.update(1430, true, false, 119, true, 0) == LedFrame{});
+
+    constexpr std::array brightness{0u, 10u, 20u, 31u, 41u, 51u};
+    for (unsigned step = 0; step <= 50; ++step) {
+        const auto attenuation = static_cast<std::uint8_t>(255 - 4 * step);
+        const auto now = 1500u + 200 * step;
+        display.update(now, true, false, attenuation, false, 0);
+        const auto settled = display.update(now + 130, true, false, attenuation, false, 0);
+        for (unsigned pixel = 0; pixel < led_count; ++pixel) {
+            const auto level = std::clamp(static_cast<int>(step) - static_cast<int>(5 * pixel), 0, 5);
+            const auto channel = brightness[level];
+            assert(settled[pixel].red == channel);
+            assert(settled[pixel].green == (step < 35 ? channel : 0));
+            assert(settled[pixel].blue == settled[pixel].green);
+        }
+    }
+}
+
+void vu_display_test()
+{
+    constexpr Rgb green{0, 51, 0}, yellow{51, 34, 0}, red{51, 0, 0}, off{};
+    constexpr std::uint32_t full = 0x80000000u;
+    LedDisplay display(55);
+    display.update(0, true, false, 119, false, full);
+    display.update(800, true, true, 119, false, full);
+    auto frame = display.update(860, true, false, 119, false, full);
+    assert(frame[4].blue == 51 && frame[5] == frame[4] && frame[0] == off);
+    assert(display.update(1200, true, false, 119, false, full) == LedFrame{});
+    assert(display.update(1260, true, false, 119, false, full) == frame);
+    frame = display.update(1800, true, false, 119, false, full);
+    assert(frame[5] == green && frame[6] == yellow && frame[8] == yellow && frame[9] == red);
+    assert(display.update(1834, true, false, 119, false, 2147483) == LedFrame{});
+    assert(display.update(1868, true, false, 119, false, 2147484)[0] == green);
+
+    display.update(1900, true, false, 115, false, full);
+    assert(display.update(1950, true, false, 115, false, full)[0].green == 26);
+    assert(display.update(2000, true, false, 115, false, full) == LedFrame{});
+    assert(display.update(2100, true, false, 115, false, full)[0] == red);
+    display.update(2500, true, false, 111, false, full); // Extend the hold.
+    assert(display.update(3999, true, false, 111, false, full)[0] == red);
+    assert(display.update(4050, true, false, 111, false, full)[0].red == 26);
+    const auto reversing = display.update(4050, true, false, 115, false, full);
+    assert(reversing[0].red == 26);
+    assert(display.update(4100, true, false, 115, false, full)[0] == red);
+    assert(display.update(5650, true, false, 115, false, full) == LedFrame{});
+    assert(display.update(5750, true, false, 115, false, full)[0] == green);
+
+    display.update(5800, true, true, 115, false, full);
+    frame = display.update(6200, true, false, 115, false, full);
+    assert((frame.front() == Rgb{51, 51, 51} && frame.back() == off));
+    display.update(6250, true, true, 115, false, full); // Interrupt the Volume intro.
+    display.update(6500, true, false, 119, false, full); // Queue an overlay during the VU intro.
+    display.update(7250, true, false, 119, false, full);
+    assert((display.update(7450, true, false, 119, false, full)[0] == Rgb{51, 51, 51}));
+    assert(display.update(7500, false, false, 119, false, full) == LedFrame{});
+    assert(display.update(7800, true, false, 119, false, full)[0] == green);
 }
 
 void vbus_dip_test()
@@ -419,6 +538,9 @@ int main()
     jack_wrap_test();
     led_timing_test();
     led_retry_test();
+    stereo_peak_test();
+    volume_display_test();
+    vu_display_test();
     vbus_dip_test();
     playback_test();
     late_pcm_test();

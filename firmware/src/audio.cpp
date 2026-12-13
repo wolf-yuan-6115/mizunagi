@@ -6,6 +6,33 @@
 
 namespace mizunagi {
 
+void StereoPeak::add(std::span<const std::byte> packet)
+{
+    static_assert(std::endian::native == std::endian::little);
+    const auto magnitude = [](std::int32_t sample) {
+        const auto bits = static_cast<std::uint32_t>(sample);
+        return sample < 0 ? 0u - bits : bits;
+    };
+    auto peak = pending_;
+    for (std::size_t offset = 0; offset < packet.size(); offset += sizeof(StereoFrame)) {
+        StereoFrame frame;
+        std::memcpy(&frame, packet.data() + offset, sizeof(frame));
+        peak = std::max(peak, std::max(magnitude(frame.left), magnitude(frame.right)));
+    }
+    pending_ = peak;
+}
+
+std::uint32_t StereoPeak::sample(std::uint32_t now, unsigned interval_ms)
+{
+    if (!sampled_ || now - sampled_at_ >= interval_ms) {
+        sampled_at_ = now;
+        sampled_ = true;
+        displayed_ = pending_;
+        pending_ = 0;
+    }
+    return displayed_;
+}
+
 bool PcmRing::write(std::span<const std::byte> packet)
 {
     static_assert(std::endian::native == std::endian::little);
@@ -115,13 +142,6 @@ std::uint8_t usb_attenuation(std::int16_t volume, std::uint8_t loudest)
 {
     const int attenuation = (-static_cast<int>(volume) + db_step / 2) / db_step;
     return static_cast<std::uint8_t>(std::clamp(attenuation, static_cast<int>(loudest), 255));
-}
-
-std::uint8_t volume_bar(std::uint8_t attenuation, std::uint8_t loudest)
-{
-    const unsigned range = 255 - loudest;
-    const unsigned level = 255 - std::max(attenuation, loudest);
-    return range == 0 ? 0 : static_cast<std::uint8_t>((10 * level + range - 1) / range);
 }
 
 std::uint8_t Volume::startup_code() const

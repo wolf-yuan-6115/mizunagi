@@ -27,15 +27,15 @@ void LedStrip::initialize()
     PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, 6); // 250 ns × 5 = 1.25 µs per symbol.
     DMAMUX_EnablePeriodTrigger(DMAMUX, led_channel);
     DMAMUX_EnableAlwaysOn(DMAMUX, led_channel, true);
-    start(0);
+    start({});
     while (frames_.sending()) {
-        service(0);
+        service({}, false);
     }
 }
 
-void LedStrip::start(std::uint8_t lit)
+void LedStrip::start(const LedFrame& frame)
 {
-    encode_led_frame(waveform, lit, rgb_pin);
+    encode_led_frame(waveform, frame, rgb_pin);
     InterruptGuard guard;
     EDMA_ResetChannel(DMA0, led_channel);
     edma_transfer_config_t transfer{};
@@ -45,7 +45,7 @@ void LedStrip::start(std::uint8_t lit)
     GPIO1->DR_SET = rgb_pin;
     PIT_ClearStatusFlags(PIT, kPIT_Chnl_0, kPIT_TimerFlag);
     __DSB();
-    frames_.start(Board::milliseconds(), lit);
+    frames_.start(Board::milliseconds(), frame);
     EDMA_EnableChannelInterrupts(DMA0, led_channel, kEDMA_ErrorInterruptEnable);
     DMAMUX_EnableChannel(DMAMUX, led_channel);
     EDMA_EnableChannelRequest(DMA0, led_channel);
@@ -71,11 +71,17 @@ void LedStrip::handle_dma_error()
     }
 }
 
-void LedStrip::service(std::uint8_t lit)
+void LedStrip::service(const LedFrame& frame, bool blackout)
 {
+    blackout_requested_ |= blackout;
     if (!frames_.sending()) {
-        if (frames_.ready(Board::milliseconds(), lit)) {
-            start(lit);
+        if (frames_.showing_black()) {
+            blackout_requested_ = false;
+        }
+        const LedFrame black{};
+        const auto& next = blackout_requested_ ? black : frame;
+        if (frames_.ready(Board::milliseconds(), next, blackout_requested_)) {
+            start(next);
         }
         return;
     }

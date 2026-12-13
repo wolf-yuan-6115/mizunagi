@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -28,24 +29,60 @@ private:
 
 inline constexpr unsigned led_count = 10;
 inline constexpr unsigned led_words = led_count * 24 * 5;
+inline constexpr unsigned led_refresh_ms = 34;
+
+struct Rgb {
+    std::uint8_t red{};
+    std::uint8_t green{};
+    std::uint8_t blue{};
+    bool operator==(const Rgb&) const = default;
+};
+
+using LedFrame = std::array<Rgb, led_count>;
+
+class LedDisplay {
+public:
+    explicit LedDisplay(std::uint8_t loudest) : loudest_(loudest) {}
+    LedFrame update(std::uint32_t now, bool awake, bool mode_pressed, std::uint8_t attenuation,
+                    bool muted, std::uint32_t peak);
+
+private:
+    enum class Mode { volume, vu };
+
+    const std::uint8_t loudest_;
+    Mode mode_{Mode::volume};
+    bool boot_played_{};
+    bool volume_during_intro_{};
+    std::optional<std::uint32_t> boot_started_;
+    std::optional<std::uint32_t> intro_started_;
+    std::optional<std::uint32_t> volume_changed_at_;
+    std::optional<std::uint8_t> attenuation_;
+    std::uint32_t last_update_{};
+    unsigned overlay_progress_{};
+    unsigned volume_fade_ms_{};
+    LedFrame volume_from_{};
+    LedFrame volume_target_{};
+};
 
 class LedFrames {
 public:
     bool sending() const { return pending_.has_value(); }
-    bool ready(std::uint32_t now, std::uint8_t lit);
-    void start(std::uint32_t now, std::uint8_t lit);
+    bool showing_black() const { return shown_ == LedFrame{}; }
+    bool ready(std::uint32_t now, const LedFrame& frame, bool blackout = false);
+    void start(std::uint32_t now, const LedFrame& frame);
     bool timed_out(std::uint32_t now) const;
     void finish(std::uint32_t idle_at, bool success);
 
 private:
     std::optional<std::uint32_t> latch_until_;
     std::optional<std::uint32_t> next_update_;
-    std::optional<std::uint8_t> pending_;
-    std::optional<std::uint8_t> shown_;
+    std::optional<LedFrame> pending_;
+    std::optional<LedFrame> shown_;
     std::uint32_t deadline_{};
+    bool failed_blackout_{};
 };
 
 // One DMA word per 250 ns tick. The pin is high before and after the frame.
-void encode_led_frame(std::span<std::uint32_t, led_words> waveform, unsigned lit, std::uint32_t pin);
+void encode_led_frame(std::span<std::uint32_t, led_words> waveform, const LedFrame& frame, std::uint32_t pin);
 
 } // namespace mizunagi

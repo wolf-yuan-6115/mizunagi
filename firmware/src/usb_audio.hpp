@@ -8,6 +8,13 @@
 
 namespace mizunagi {
 
+struct UsbDisplayState {
+    bool awake;
+    std::uint8_t attenuation;
+    bool muted;
+    std::uint32_t peak;
+};
+
 class UsbAudio {
 public:
     UsbAudio(Board& board, Volume& volume, uac::Identity identity, std::uint8_t rate_mask);
@@ -15,7 +22,7 @@ public:
     bool start();
     void irq();
     void sample_vbus();
-    bool awake() const;
+    UsbDisplayState display_state(std::uint32_t now);
     PlaybackRequest request() const;
     void local_volume_changed();
 
@@ -49,6 +56,7 @@ private:
     std::uint8_t rate_mask_;
     const Rate* rate_;
     Feedback feedback_;
+    StereoPeak meter_;
     usb_device_handle handle_{};
     std::uint32_t session_{1};
     std::uint32_t feedback_value_{};
@@ -60,6 +68,7 @@ private:
     bool alternate_{};
     bool suspended_{};
     bool vbus_{};
+    bool display_interrupted_{};
     bool measuring_{};
     bool out_pending_{};
     bool feedback_pending_{};

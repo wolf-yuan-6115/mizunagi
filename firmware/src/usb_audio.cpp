@@ -1,4 +1,5 @@
 #include "usb_audio.hpp"
+#include "controls.hpp"
 #include "usb_vbus.hpp"
 
 #include "fsl_clock.h"
@@ -125,6 +126,7 @@ void UsbAudio::apply_vbus(bool valid, bool latched)
     const auto event = vbus_event(vbus_, valid, latched);
     if (event == VbusEvent::interrupted) {
         board_.unsafe_stop();
+        display_interrupted_ = true;
     }
     if (event != VbusEvent::unchanged) {
         vbus_ = valid;
@@ -138,10 +140,12 @@ void UsbAudio::sample_vbus()
     apply_vbus(Board::vbus_valid());
 }
 
-bool UsbAudio::awake() const
+UsbDisplayState UsbAudio::display_state(std::uint32_t now)
 {
     InterruptGuard guard;
-    return high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_;
+    const bool awake = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && !display_interrupted_;
+    display_interrupted_ = false;
+    return {awake, volume_.attenuation(), volume_.muted(), meter_.sample(now, led_refresh_ms)};
 }
 
 PlaybackRequest UsbAudio::request() const
@@ -160,6 +164,7 @@ void UsbAudio::local_volume_changed()
 void UsbAudio::change_stream()
 {
     ++session_;
+    meter_.reset();
     feedback_.reset(*rate_);
     feedback_value_ = Feedback::nominal(rate_->hz);
     measuring_ = false;
@@ -382,7 +387,11 @@ bool UsbAudio::write_control(const usb_setup_struct_t& setup, std::span<const st
         if (value > 1) {
             return false;
         }
-        volume_.set_mute(value == 1);
+        const bool muted = value == 1;
+        if (muted != volume_.muted()) {
+            meter_.reset();
+            volume_.set_mute(muted);
+        }
     }
     return true;
 }
@@ -453,7 +462,11 @@ usb_status_t UsbAudio::out_done(usb_device_handle, usb_device_endpoint_callback_
             message->length % sizeof(StereoFrame) == 0) {
             counters.usb_packets = counters.usb_packets + 1;
             if (self.vbus_) {
-                self.board_.receive(self.session_, std::as_bytes(std::span{message->buffer, message->length}));
+                const auto packet = std::as_bytes(std::span{message->buffer, message->length});
+                self.board_.receive(self.session_, packet);
+                if (!self.volume_.muted()) {
+                    self.meter_.add(packet);
+                }
             }
         } else if (message->length != 0) {
             counters.malformed_packets = counters.malformed_packets + 1;
