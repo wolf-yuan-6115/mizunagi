@@ -17,8 +17,8 @@ constexpr unsigned boot_ms = boot_sweep_ms + volume_fade_ms;
 constexpr unsigned intro_effect_ms = 800;
 constexpr unsigned intro_fade_ms = 200;
 constexpr unsigned idle_blink_ms = 120000;
-constexpr unsigned idle_period_ms = 2000;
-constexpr unsigned idle_pulse_ms = 150;
+constexpr unsigned idle_period_ms = 1000;
+constexpr unsigned idle_fade_out_ms = 400;
 constexpr unsigned button_wake_ms = 5000;
 
 bool reached(std::uint32_t now, std::uint32_t deadline)
@@ -216,8 +216,13 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
         boot_started_.reset();
     }
     if (!awake) {
-        if (!muted && blink_started_ && (now - *blink_started_) % idle_period_ms < idle_pulse_ms) {
-            return bar(steps, white);
+        if (!muted && blink_started_) {
+            constexpr unsigned fade_end = idle_fade_out_ms + volume_fade_ms;
+            const unsigned phase = (now - *blink_started_) % idle_period_ms;
+            if (phase < fade_end) {
+                const unsigned fade = std::min({phase, volume_fade_ms, fade_end - phase});
+                return mix({}, bar(steps, white), fade, volume_fade_ms);
+            }
         }
         return {};
     }

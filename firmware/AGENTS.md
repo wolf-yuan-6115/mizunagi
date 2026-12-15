@@ -162,7 +162,7 @@ Start with a 1.25 µs symbol and verify pulse widths at the first LED. Use a tim
 
 Use colors for the boot sweep that are distinct from the live Volume and VU displays so the transition to the live mode is clear. Replay the sweep on USB resume. During USB bus suspend, turn off all LEDs and ignore runtime buttons.
 
-With USB configured and the audio sink closed (alt setting 0), blink the current volume as a white bar for 150 ms every 2 seconds for 2 minutes, then turn all LEDs off. Runtime buttons wake the display and perform their usual actions. Keep the display awake for 5 seconds after the last press, then return to the original blink schedule if time remains. When the sink reopens, show the live mode the user last selected.
+With USB configured and the audio sink closed (alt setting 0), blink the current volume as a white bar once a second for 2 minutes, then turn all LEDs off. Each cycle fades in over 130 ms, holds for 270 ms, fades out over 130 ms, and stays dark for 470 ms. Runtime buttons wake the display and perform their usual actions. Keep the display awake for 5 seconds after the last press, then return to the original blink schedule if time remains. When the sink reopens, show the live mode the user last selected.
 
 Chip references for implementation details are the i.MX RT1010 reference manual and SDK pin mux definitions, ES9018K2M Rev. 3.7, and GD25Q16C Rev. 3.2.
 
