@@ -30,12 +30,12 @@ void firmware_main()
 #if MIZUNAGI_USB_CDC
     logging::set_mirror([](std::span<const char> line) { UsbAudio::cdc().mirror(line); });
 #endif
-    logging::write(logging::Level::info, "Mizunagi boot, headphone amp %s",
+    logging::write(logging::Level::info, "boot", "Mizunagi boot, headphone amp %s",
                    settings::amp_enabled ? "enabled" : "disabled");
     leds.initialize();
     if (!usb.start()) {
         board.amp_off();
-        logging::write(logging::Level::error, "USB startup failed");
+        logging::write(logging::Level::error, "usb", "Startup failed");
         for (;;) {
             __WFI();
         }
@@ -58,7 +58,7 @@ void firmware_main()
         playback.service(now, usb.request());
         const auto usb_state = usb.state();
         if (usb_state != previous_usb) {
-            logging::write(logging::Level::info, "USB %s config=%u alt=%u suspend=%u VBUS=%u rate=%lu Hz",
+            logging::write(logging::Level::info, "usb", "%s config=%u alt=%u suspend=%u VBUS=%u rate=%lu Hz",
                            usb_state.high_speed ? "high-speed" : "full-speed",
                            unsigned(usb_state.configured), unsigned(usb_state.streaming),
                            unsigned(usb_state.suspended), unsigned(usb_state.vbus),
@@ -67,20 +67,20 @@ void firmware_main()
         }
         const auto* phase = playback.phase_name();
         if (phase != previous_phase) {
-            logging::write(logging::Level::debug, "Playback %s", phase);
+            logging::write(logging::Level::debug, "playback", "%s", phase);
             previous_phase = phase;
         }
         if (playback.fault_count() != playback_faults) {
             playback_faults = playback.fault_count();
-            logging::write(logging::Level::error, "%s", playback.fault_reason());
+            logging::write(logging::Level::error, "playback", "%s", playback.fault_reason());
         }
         if (const auto count = counters.stream_faults; count != stream_faults) {
             stream_faults = count;
-            logging::write(logging::Level::error, "Audio stream faults=%lu", static_cast<unsigned long>(count));
+            logging::write(logging::Level::error, "audio", "Stream faults=%lu", static_cast<unsigned long>(count));
         }
         if (const auto count = counters.led_errors; count != led_errors) {
             led_errors = count;
-            logging::write(logging::Level::warning, "LED DMA faults=%lu", static_cast<unsigned long>(count));
+            logging::write(logging::Level::warning, "led", "DMA faults=%lu", static_cast<unsigned long>(count));
         }
         const auto state = usb.display_state(now);
         leds.service(display.update(now, state.awake, change_mode, state.attenuation, state.muted, state.peak),

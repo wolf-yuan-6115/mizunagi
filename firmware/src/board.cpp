@@ -24,6 +24,7 @@ alignas(32) __attribute__((section(".dma"))) PcmRing pcm;
 alignas(32) __attribute__((section(".dma"))) std::array<StereoFrame, max_block_frames> pcm_blocks[2];
 alignas(32) __attribute__((section(".dma"))) edma_tcd_t audio_tcds[2];
 std::atomic<std::uint32_t> ticks;
+std::atomic<std::uint32_t> tick_wraps;
 Board* board_instance;
 
 void gpio_write(unsigned bit, bool high)
@@ -147,6 +148,12 @@ void Board::initialize()
 std::uint32_t Board::milliseconds()
 {
     return ticks.load(std::memory_order_relaxed);
+}
+
+std::uint64_t Board::uptime_milliseconds()
+{
+    InterruptGuard guard;
+    return (std::uint64_t{tick_wraps.load(std::memory_order_relaxed)} << 32) | milliseconds();
 }
 
 bool Board::jack_inserted() const
@@ -460,7 +467,9 @@ bool Board::read_diagnostic_dac(std::uint8_t address, std::uint8_t& value)
 
 extern "C" void SysTick_Handler()
 {
-    ticks.fetch_add(1, std::memory_order_relaxed);
+    if (ticks.fetch_add(1, std::memory_order_relaxed) == UINT32_MAX) {
+        tick_wraps.fetch_add(1, std::memory_order_relaxed);
+    }
 }
 
 extern "C" void DMA15_IRQHandler()

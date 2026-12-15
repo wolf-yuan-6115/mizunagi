@@ -20,11 +20,13 @@ The firmware image is `build/firmware/mizunagi.bin`. The ELF and map file are in
 
 Every build streams firmware logs from LPUART1 TX on TP6. Connect a 3.3 V UART adapter's RX to TP6 and ground to TP2, then open the terminal at 115200 baud, 8N1. The boot message and USB startup failures are available before USB enumeration.
 
+Log lines show seconds since boot with millisecond precision, followed by the subsystem and severity. For example, `[    0.004] boot: [info] Mizunagi boot, headphone amp disabled`.
+
 Use `just build -DMIZUNAGI_USB_CDC=ON` to add the **Mizunagi Diagnostics** USB serial port. Open the port with DTR asserted to receive live log messages. Use `-DMIZUNAGI_USB_CDC=OFF` to return to the default USB configuration.
 
 ### USB diagnostic commands
 
-Send one command per line over the USB serial port using Enter. Replies and live logs share the port. USB line coding is independent of the hardware UART. If the host falls behind, firmware may drop USB log copies while command replies wait for space.
+Send one command per line over the USB serial port using Enter. Replies and live logs share the port. Every command reply line starts with `>` followed by a space, as in `> DAC off`. USB line coding is independent of the hardware UART. If the host falls behind, firmware may drop USB log copies while command replies wait for space.
 
 | Command | Output or action |
 | --- | --- |

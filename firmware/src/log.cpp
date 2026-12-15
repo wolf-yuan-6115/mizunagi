@@ -1,9 +1,13 @@
 #include "log.hpp"
 
+#include "board.hpp"
 #include "byte_queue.hpp"
 #include "fsl_clock.h"
 #include "fsl_iomuxc.h"
 #include "fsl_lpuart.h"
+
+#include <algorithm>
+#include <string_view>
 
 #define NANOPRINTF_IMPLEMENTATION
 #define NANOPRINTF_USE_FIELD_WIDTH_FORMAT_SPECIFIERS 1
@@ -25,22 +29,19 @@ bool uart_ready;
 #if MIZUNAGI_USB_CDC
 void (*mirror_sink)(std::span<const char>);
 #endif
-constexpr std::array prefixes{"[debug] ", "[info] ", "[warn] ", "[error] "};
+constexpr std::array level_names{"debug", "info", "warn", "error"};
+constexpr std::size_t line_ending_size = 2;
 
-} // namespace
-
-Line format(const char* prefix, const char* format, std::va_list args)
+void append_message(Line& line, const char* format, std::va_list args)
 {
-    Line line{};
-    const auto prefix_size = std::strlen(prefix);
-    std::memcpy(line.bytes.data(), prefix, prefix_size);
-    const auto capacity = line.bytes.size() - prefix_size - 2;
-    const auto count = npf_vsnprintf(line.bytes.data() + prefix_size, capacity + 1, format, args);
-    line.size = prefix_size + std::min<std::size_t>(std::max(count, 0), capacity);
+    const auto capacity = line.bytes.size() - line.size - line_ending_size;
+    const auto count = npf_vsnprintf(line.bytes.data() + line.size, capacity + 1, format, args);
+    line.size += std::min<std::size_t>(std::max(count, 0), capacity);
     line.bytes[line.size++] = '\r';
     line.bytes[line.size++] = '\n';
-    return line;
 }
+
+} // namespace
 
 void initialize()
 {
@@ -63,17 +64,36 @@ void initialize()
 void set_level(Level level) { threshold = level; }
 
 #if MIZUNAGI_USB_CDC
+Line format_reply(const char* format, std::va_list args)
+{
+    constexpr std::string_view prefix = "> ";
+    Line line{};
+    std::ranges::copy(prefix, line.bytes.begin());
+    line.size = prefix.size();
+    append_message(line, format, args);
+    return line;
+}
+
 void set_mirror(void (*sink)(std::span<const char>)) { mirror_sink = sink; }
 #endif
 
-void write(Level level, const char* message, ...)
+void write(Level level, const char* subsystem, const char* message, ...)
 {
     if (level < threshold) {
         return;
     }
+
+    const auto uptime = Board::uptime_milliseconds();
+    Line line{};
+    const auto capacity = line.bytes.size() - line_ending_size;
+    const auto count = npf_snprintf(line.bytes.data(), capacity + 1, "[%5llu.%03lu] %s: [%s] ",
+                                    static_cast<unsigned long long>(uptime / 1000),
+                                    static_cast<unsigned long>(uptime % 1000), subsystem,
+                                    level_names[static_cast<unsigned>(level)]);
+    line.size = std::min<std::size_t>(std::max(count, 0), capacity);
     std::va_list args;
     va_start(args, message);
-    const auto line = format(prefixes[static_cast<unsigned>(level)], message, args);
+    append_message(line, message, args);
     va_end(args);
     if (uart_ready && uart_tx.write(line.text())) {
         LPUART_EnableInterrupts(LPUART1, kLPUART_TxDataRegEmptyInterruptEnable);

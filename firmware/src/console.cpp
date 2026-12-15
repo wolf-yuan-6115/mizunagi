@@ -41,7 +41,7 @@ void Console::respond(const char* format, ...)
 {
     std::va_list args;
     va_start(args, format);
-    pending_reply_ = logging::format("", format, args);
+    pending_reply_ = logging::format_reply(format, args);
     va_end(args);
 }
 
@@ -91,8 +91,8 @@ void Console::execute(Command command, std::uint32_t now)
         const auto usb = usb_.state();
         const auto power = Board::audio_power_state();
         const auto dac = playback_.dac_access();
-        respond("Uptime=%" PRIu32 " ms VBUS=%s jack=%s USB=%s playback=%s DAC=%s amp request=%s",
-                now, on_off(usb.vbus), board_.jack_confirmed() ? "confirmed" : "unconfirmed",
+        respond("Uptime=%" PRIu64 " ms VBUS=%s jack=%s USB=%s playback=%s DAC=%s amp request=%s",
+                Board::uptime_milliseconds(), on_off(usb.vbus), board_.jack_confirmed() ? "confirmed" : "unconfirmed",
                 usb.suspended ? "suspended" : (usb.configured ? "configured" : "unconfigured"),
                 playback_.phase_name(), dac == DacAccess::ready ? "ready" : (dac == DacAccess::off ? "off" : "busy"),
                 on_off(power.amp_requested));
@@ -139,7 +139,7 @@ void Console::execute(Command command, std::uint32_t now)
         reboot_session_ = session_;
         reboot_requested_at_ = now;
         playback_.request_shutdown();
-        logging::write(logging::Level::info, "Reboot requested over USB");
+        logging::write(logging::Level::info, "usb", "Reboot requested");
         break;
     case Command::invalid:
         respond("Invalid command");

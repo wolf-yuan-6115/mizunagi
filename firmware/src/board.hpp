@@ -49,6 +49,7 @@ public:
     void initialize();
 
     static std::uint32_t milliseconds();
+    static std::uint64_t uptime_milliseconds(); // Foreground snapshot of both tick counters.
     bool jack_confirmed();
     static bool button_pressed(unsigned pin);
     static bool vbus_valid();
