@@ -49,6 +49,8 @@ void firmware_main()
         const bool increase = up.pressed(Board::button_pressed(18), now);
         const bool decrease = down.pressed(Board::button_pressed(17), now);
         const bool change_mode = mode.pressed(Board::button_pressed(16), now);
+        const auto button = change_mode ? DisplayButton::mode :
+            (increase || decrease) ? DisplayButton::volume : DisplayButton::none;
         if ((increase != decrease) && volume.step(increase)) {
             usb.local_volume_changed();
         }
@@ -80,8 +82,8 @@ void firmware_main()
             logging::write(logging::Level::warning, "led", "DMA faults=%lu", static_cast<unsigned long>(count));
         }
         const auto state = usb.display_state(now);
-        leds.service(display.update(now, state.awake, change_mode, state.attenuation, state.muted, state.peak),
-                     !state.awake);
+        const auto frame = display.update(now, state.link, button, state.attenuation, state.muted, state.peak);
+        leds.service(frame, state.link != DisplayLink::active && frame == LedFrame{});
         console.service(now);
         __WFI();
     }

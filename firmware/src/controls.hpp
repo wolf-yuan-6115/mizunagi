@@ -40,10 +40,13 @@ struct Rgb {
 
 using LedFrame = std::array<Rgb, led_count>;
 
+enum class DisplayLink { off, active, suspended };
+enum class DisplayButton { none, volume, mode };
+
 class LedDisplay {
 public:
     explicit LedDisplay(std::uint8_t loudest) : loudest_(loudest) {}
-    LedFrame update(std::uint32_t now, bool awake, bool mode_pressed, std::uint8_t attenuation,
+    LedFrame update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
                     bool muted, std::uint32_t peak);
 
 private:
@@ -51,8 +54,10 @@ private:
 
     const std::uint8_t loudest_;
     Mode mode_{Mode::volume};
-    bool boot_played_{};
+    DisplayLink link_{DisplayLink::off};
     bool volume_during_intro_{};
+    std::optional<std::uint32_t> blink_started_;
+    std::optional<std::uint32_t> button_wake_at_;
     std::optional<std::uint32_t> boot_started_;
     std::optional<std::uint32_t> intro_started_;
     std::optional<std::uint32_t> volume_changed_at_;

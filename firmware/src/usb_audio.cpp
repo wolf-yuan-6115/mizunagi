@@ -156,9 +156,10 @@ void UsbAudio::sample_vbus()
 UsbDisplayState UsbAudio::display_state(std::uint32_t now)
 {
     InterruptGuard guard;
-    const bool awake = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && !display_interrupted_;
+    const bool connected = high_speed_ && configured_ && vbus_ && !resetting_ && !display_interrupted_;
+    const auto link = connected ? (suspended_ ? DisplayLink::suspended : DisplayLink::active) : DisplayLink::off;
     display_interrupted_ = false;
-    return {awake, volume_.attenuation(), volume_.muted(), meter_.sample(now, led_refresh_ms)};
+    return {link, volume_.attenuation(), volume_.muted(), meter_.sample(now, led_refresh_ms)};
 }
 
 PlaybackRequest UsbAudio::request() const
@@ -200,6 +201,7 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
 #endif
         arm_vbus_latch();
         configured_ = alternate_ = suspended_ = resetting_ = false;
+        display_interrupted_ = true;
         out_pending_ = feedback_pending_ = status_pending_ = false;
         next_out_ = 0;
         volume_changed_.store(false, std::memory_order_relaxed);
@@ -221,6 +223,7 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
         break;
     case kUSB_DeviceEventResume:
         suspended_ = false;
+        display_interrupted_ = true;
         arm_vbus_latch();
         change_stream();
         break;

@@ -16,6 +16,11 @@ constexpr unsigned boot_sweep_ms = 570;
 constexpr unsigned boot_ms = boot_sweep_ms + volume_fade_ms;
 constexpr unsigned intro_effect_ms = 800;
 constexpr unsigned intro_fade_ms = 200;
+constexpr unsigned suspend_blink_ms = 120000;
+constexpr unsigned suspend_period_ms = 2000;
+constexpr unsigned suspend_pulse_ms = 150;
+constexpr unsigned button_wake_ms = 5000;
+constexpr unsigned suspend_dim_divisor = 8;
 
 bool reached(std::uint32_t now, std::uint32_t deadline)
 {
@@ -149,7 +154,7 @@ bool JackDetect::confirmed(bool inserted, std::uint32_t now)
     return inserted && confirmed_;
 }
 
-LedFrame LedDisplay::update(std::uint32_t now, bool awake, bool mode_pressed, std::uint8_t attenuation,
+LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
                             bool muted, std::uint32_t peak)
 {
     const bool adjusted = attenuation_ && *attenuation_ != attenuation;
@@ -168,31 +173,57 @@ LedFrame LedDisplay::update(std::uint32_t now, bool awake, bool mode_pressed, st
         volume_fade_ms_ = 0;
     }
 
-    if (!awake) {
+    const bool suspended = link == DisplayLink::suspended;
+    const bool link_changed = link != link_;
+    if (link_changed) {
+        link_ = link;
+        blink_started_ = suspended ? std::optional{now} : std::nullopt;
+        button_wake_at_.reset();
+    }
+    if (blink_started_ && now - *blink_started_ >= suspend_blink_ms) {
+        blink_started_.reset();
+    }
+    if (button_wake_at_ && now - *button_wake_at_ >= button_wake_ms) {
+        button_wake_at_.reset();
+    }
+    bool start_boot = link_changed && link == DisplayLink::active;
+    if (suspended && button != DisplayButton::none) {
+        start_boot = !button_wake_at_;
+        button_wake_at_ = now;
+    }
+    const bool awake = link == DisplayLink::active || button_wake_at_.has_value();
+    if (link_changed || !awake) {
         boot_started_.reset();
         intro_started_.reset();
         volume_changed_at_.reset();
         volume_during_intro_ = false;
         overlay_progress_ = 0;
-        return {};
+    }
+    if (!awake) {
+        LedFrame frame{};
+        if (blink_started_ && (now - *blink_started_) % suspend_period_ms >= suspend_period_ms - suspend_pulse_ms) {
+            frame.back() = {5, 5, 5};
+        }
+        return frame;
     }
 
-    if (!boot_played_) {
-        boot_played_ = true;
+    if (start_boot) {
         boot_started_ = now;
     }
     if (boot_started_) {
         const unsigned age = now - *boot_started_;
-        if (age < boot_sweep_ms) {
-            return boot_sweep(age);
-        }
         if (age < boot_ms) {
-            return mix({}, volume, age - boot_sweep_ms, volume_fade_ms);
+            const auto frame = age < boot_sweep_ms ? boot_sweep(age) :
+                mix({}, volume, age - boot_sweep_ms, volume_fade_ms);
+            return suspended ? mix({}, frame, 1, suspend_dim_divisor) : frame;
         }
         boot_started_.reset();
     }
+    if (suspended) {
+        return mix({}, volume, 1, suspend_dim_divisor);
+    }
 
-    if (mode_pressed) {
+    if (button == DisplayButton::mode) {
         constexpr std::array modes{Mode::volume, Mode::vu};
         const auto index = std::ranges::find(modes, mode_) - modes.begin();
         mode_ = modes[(index + 1) % modes.size()];
