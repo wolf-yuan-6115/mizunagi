@@ -46,9 +46,11 @@ void firmware_main()
     for (;;) {
         usb.sample_vbus();
         const auto now = Board::milliseconds();
-        const bool increase = up.pressed(Board::button_pressed(18), now);
-        const bool decrease = down.pressed(Board::button_pressed(17), now);
-        const bool change_mode = mode.pressed(Board::button_pressed(16), now);
+        const auto state = usb.display_state(now);
+        const bool buttons_enabled = state.link != DisplayLink::off;
+        const bool increase = up.pressed(Board::button_pressed(18), now, buttons_enabled);
+        const bool decrease = down.pressed(Board::button_pressed(17), now, buttons_enabled);
+        const bool change_mode = mode.pressed(Board::button_pressed(16), now, buttons_enabled);
         const auto button = change_mode ? DisplayButton::mode :
             (increase || decrease) ? DisplayButton::volume : DisplayButton::none;
         if ((increase != decrease) && volume.step(increase)) {
@@ -81,9 +83,8 @@ void firmware_main()
             led_errors = count;
             logging::write(logging::Level::warning, "led", "DMA faults=%lu", static_cast<unsigned long>(count));
         }
-        const auto state = usb.display_state(now);
-        const auto frame = display.update(now, state.link, button, state.attenuation, state.muted, state.peak);
-        leds.service(frame, state.link != DisplayLink::active && frame == LedFrame{});
+        const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak);
+        leds.service(frame, state.link != DisplayLink::streaming && frame == LedFrame{});
         console.service(now);
         __WFI();
     }

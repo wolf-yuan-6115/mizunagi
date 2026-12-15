@@ -14,7 +14,6 @@ namespace mizunagi {
 
 struct UsbDisplayState {
     DisplayLink link;
-    std::uint8_t attenuation;
     bool muted;
     std::uint32_t peak;
 };

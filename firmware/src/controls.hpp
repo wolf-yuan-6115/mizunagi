@@ -9,7 +9,7 @@ namespace mizunagi {
 
 class DebouncedButton {
 public:
-    bool pressed(bool raw, std::uint32_t now);
+    bool pressed(bool raw, std::uint32_t now, bool enabled = true);
 
 private:
     std::uint32_t changed_at_{};
@@ -40,7 +40,7 @@ struct Rgb {
 
 using LedFrame = std::array<Rgb, led_count>;
 
-enum class DisplayLink { off, active, suspended };
+enum class DisplayLink { off, idle, streaming };
 enum class DisplayButton { none, volume, mode };
 
 class LedDisplay {

@@ -20,6 +20,14 @@ void button_test()
     assert(!button.pressed(false, 122));
     assert(!button.pressed(true, 123));
     assert(button.pressed(true, 143));
+    assert(!button.pressed(false, 150, false));
+    assert(!button.pressed(true, 170, false));
+    assert(!button.pressed(true, 190));
+    assert(!button.pressed(true, 220));
+    assert(!button.pressed(false, 221));
+    assert(!button.pressed(false, 241));
+    assert(!button.pressed(true, 242));
+    assert(button.pressed(true, 262));
 }
 
 void jack_wrap_test()

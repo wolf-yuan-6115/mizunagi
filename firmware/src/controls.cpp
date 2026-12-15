@@ -16,11 +16,10 @@ constexpr unsigned boot_sweep_ms = 570;
 constexpr unsigned boot_ms = boot_sweep_ms + volume_fade_ms;
 constexpr unsigned intro_effect_ms = 800;
 constexpr unsigned intro_fade_ms = 200;
-constexpr unsigned suspend_blink_ms = 120000;
-constexpr unsigned suspend_period_ms = 2000;
-constexpr unsigned suspend_pulse_ms = 150;
+constexpr unsigned idle_blink_ms = 120000;
+constexpr unsigned idle_period_ms = 2000;
+constexpr unsigned idle_pulse_ms = 150;
 constexpr unsigned button_wake_ms = 5000;
-constexpr unsigned suspend_dim_divisor = 8;
 
 bool reached(std::uint32_t now, std::uint32_t deadline)
 {
@@ -127,8 +126,14 @@ LedFrame vu_intro(unsigned elapsed)
 
 } // namespace
 
-bool DebouncedButton::pressed(bool raw, std::uint32_t now)
+bool DebouncedButton::pressed(bool raw, std::uint32_t now, bool enabled)
 {
+    if (!enabled) {
+        // A button held across USB resume must be released before it can act.
+        sampled_ = stable_ = raw;
+        changed_at_ = now;
+        return false;
+    }
     if (raw != sampled_) {
         sampled_ = raw;
         changed_at_ = now;
@@ -173,54 +178,48 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
         volume_fade_ms_ = 0;
     }
 
-    const bool suspended = link == DisplayLink::suspended;
+    const bool idle = link == DisplayLink::idle;
     const bool link_changed = link != link_;
     if (link_changed) {
+        if (link == DisplayLink::off) {
+            boot_started_.reset();
+        } else if (link_ == DisplayLink::off) {
+            boot_started_ = now;
+        }
         link_ = link;
-        blink_started_ = suspended ? std::optional{now} : std::nullopt;
+        blink_started_ = idle ? std::optional{now} : std::nullopt;
         button_wake_at_.reset();
     }
-    if (blink_started_ && now - *blink_started_ >= suspend_blink_ms) {
+    if (blink_started_ && now - *blink_started_ >= idle_blink_ms) {
         blink_started_.reset();
     }
     if (button_wake_at_ && now - *button_wake_at_ >= button_wake_ms) {
         button_wake_at_.reset();
     }
-    bool start_boot = link_changed && link == DisplayLink::active;
-    if (suspended && button != DisplayButton::none) {
-        start_boot = !button_wake_at_;
+    if (idle && button != DisplayButton::none) {
         button_wake_at_ = now;
-    }
-    const bool awake = link == DisplayLink::active || button_wake_at_.has_value();
-    if (link_changed || !awake) {
         boot_started_.reset();
+    }
+    const bool awake = link == DisplayLink::streaming || button_wake_at_.has_value();
+    if (link_changed || !awake) {
         intro_started_.reset();
         volume_changed_at_.reset();
         volume_during_intro_ = false;
         overlay_progress_ = 0;
     }
-    if (!awake) {
-        LedFrame frame{};
-        if (blink_started_ && (now - *blink_started_) % suspend_period_ms >= suspend_period_ms - suspend_pulse_ms) {
-            frame.back() = {5, 5, 5};
-        }
-        return frame;
-    }
-
-    if (start_boot) {
-        boot_started_ = now;
-    }
     if (boot_started_) {
         const unsigned age = now - *boot_started_;
         if (age < boot_ms) {
-            const auto frame = age < boot_sweep_ms ? boot_sweep(age) :
+            return age < boot_sweep_ms ? boot_sweep(age) :
                 mix({}, volume, age - boot_sweep_ms, volume_fade_ms);
-            return suspended ? mix({}, frame, 1, suspend_dim_divisor) : frame;
         }
         boot_started_.reset();
     }
-    if (suspended) {
-        return mix({}, volume, 1, suspend_dim_divisor);
+    if (!awake) {
+        if (!muted && blink_started_ && (now - *blink_started_) % idle_period_ms < idle_pulse_ms) {
+            return bar(steps, white);
+        }
+        return {};
     }
 
     if (button == DisplayButton::mode) {
@@ -232,10 +231,11 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
         volume_during_intro_ = false;
         overlay_progress_ = 0;
     }
-    const auto vu = meter(muted ? 0 : peak);
+    const auto vu = meter(muted || idle ? 0 : peak);
+    const bool show_volume = (!link_changed && adjusted) || (idle && button == DisplayButton::volume);
     if (intro_started_) {
         const unsigned age = now - *intro_started_;
-        volume_during_intro_ |= adjusted && mode_ == Mode::vu;
+        volume_during_intro_ |= show_volume && mode_ == Mode::vu;
         if (age < intro_effect_ms) {
             return mode_ == Mode::volume ? volume_intro(age) : vu_intro(age);
         }
@@ -261,7 +261,7 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
     } else {
         overlay_progress_ -= std::min(elapsed, overlay_progress_);
     }
-    if (adjusted || volume_during_intro_) {
+    if (show_volume || volume_during_intro_) {
         volume_changed_at_ = now;
         volume_during_intro_ = false;
     }
