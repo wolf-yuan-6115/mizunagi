@@ -201,6 +201,41 @@ void fault_and_bench_test()
     assert(!hw.amp && hw.running_rate == 48000 && !hw.muted && hw.last_attenuation == 160);
 }
 
+#if MIZUNAGI_USB_CDC
+void console_shutdown_test()
+{
+    Volume volume(120);
+    FakeBoard hw;
+    Playback playback(hw, volume, true);
+    const PlaybackRequest request{find_rate(48000), 1, 0, 0, true};
+    assert(playback.dac_access() == DacAccess::off && hw.events.empty());
+    playback.service(0, request);
+    assert(playback.dac_access() == DacAccess::busy);
+    for (unsigned ms = 1; ms <= 200; ++ms) {
+        playback.service(ms, request);
+    }
+    assert(playback.dac_access() == DacAccess::ready && hw.amp && hw.running_rate == 48000);
+
+    playback.request_shutdown();
+    assert(!hw.amp && hw.running_rate == 48000);
+    playback.service(201, request);
+    assert(hw.muted && playback.dac_access() == DacAccess::busy);
+    playback.service(206, request);
+    assert(hw.bias_commands == 1 && hw.running_rate == 48000);
+    playback.service(326, request);
+    assert(hw.running_rate == 0);
+    playback.service(331, request);
+    assert((hw.events == std::vector<unsigned>{1, 3, 5, 7, 9, 8, 4, 2, 0, 6}));
+    assert(playback.dac_access() == DacAccess::off && !playback.shutdown_complete());
+    playback.service(430, request);
+    assert(!playback.shutdown_complete());
+    playback.service(431, request);
+    assert(playback.shutdown_complete());
+    playback.service(600, request);
+    assert(hw.events.size() == 10 && !hw.amp);
+}
+#endif
+
 } // namespace
 
 void test_playback()
@@ -210,6 +245,9 @@ void test_playback()
     amp_interlock_test();
     cold_restart_wrap_test();
     fault_and_bench_test();
+#if MIZUNAGI_USB_CDC
+    console_shutdown_test();
+#endif
 }
 
 } // namespace mizunagi::tests

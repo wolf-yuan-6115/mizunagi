@@ -1,0 +1,291 @@
+#include "console.hpp"
+
+#include "fsl_clock.h"
+#include "fsl_tempmon.h"
+
+#include <cinttypes>
+
+namespace mizunagi {
+namespace {
+
+constexpr std::uint8_t chip_status = 0x40;
+constexpr std::uint8_t dpll_lsb = 0x42;
+constexpr unsigned dpll_bytes = 4;
+constexpr std::uint32_t dac_mclk = 80000000;
+constexpr auto dump_registers = std::to_array<std::uint8_t>({
+    0x00, 0x01, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E,
+    0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,
+    0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D,
+});
+
+constexpr const char* on_off(bool on) { return on ? "on" : "off"; }
+
+constexpr std::uint32_t dpll_rate(std::uint32_t ratio)
+{
+    return (std::uint64_t{ratio} * dac_mclk + (std::uint64_t{1} << 31)) >> 32;
+}
+
+static_assert(dpll_rate(2576980) == 48000);
+static_assert(dpll_rate(20615843) == 384000);
+
+void stop_temperature()
+{
+    TEMPMON->TEMPSENSE0_CLR = TEMPMON_TEMPSENSE0_MEASURE_TEMP_MASK;
+    TEMPMON->TEMPSENSE0_SET = TEMPMON_TEMPSENSE0_POWER_DOWN_MASK;
+}
+
+} // namespace
+
+void Console::respond(const char* format, ...)
+{
+    std::va_list args;
+    va_start(args, format);
+    pending_reply_ = logging::format("", format, args);
+    va_end(args);
+}
+
+void Console::service(std::uint32_t now)
+{
+    const auto session = port_.session();
+    if (session.generation != session_) {
+        if (operation_ == Command::temperature) {
+            stop_temperature();
+        }
+        input_ = {};
+        operation_ = Command::none;
+        pending_reply_.size = 0;
+        session_ = session.generation;
+    }
+
+    if (operation_ == Command::temperature) {
+        service_temperature(now);
+    }
+    if (session.open && pending_reply_.size && port_.reply(session_, pending_reply_.text())) {
+        pending_reply_.size = 0;
+    }
+    if (reboot_session_) {
+        service_reboot(now);
+        return;
+    }
+    if (!session.open || pending_reply_.size || operation_ == Command::temperature) {
+        return;
+    }
+    if (operation_ != Command::none) {
+        service_dac(now);
+        return;
+    }
+    char byte;
+    for (unsigned budget = 0; budget < 64 && port_.read(session_, byte); ++budget) {
+        if (const auto command = input_.add(byte); command != Command::none) {
+            execute(command, now);
+            break;
+        }
+    }
+}
+
+void Console::execute(Command command, std::uint32_t now)
+{
+    switch (command) {
+    case Command::status: {
+        const auto usb = usb_.state();
+        const auto power = Board::audio_power_state();
+        const auto dac = playback_.dac_access();
+        respond("Uptime=%" PRIu32 " ms VBUS=%s jack=%s USB=%s playback=%s DAC=%s amp request=%s",
+                now, on_off(usb.vbus), board_.jack_confirmed() ? "confirmed" : "unconfirmed",
+                usb.suspended ? "suspended" : (usb.configured ? "configured" : "unconfigured"),
+                playback_.phase_name(), dac == DacAccess::ready ? "ready" : (dac == DacAccess::off ? "off" : "busy"),
+                on_off(power.amp_requested));
+        break;
+    }
+    case Command::dac_info:
+    case Command::dac_dump:
+    case Command::dac_lock:
+        start_dac(command, now);
+        break;
+    case Command::power_status: {
+        const auto power = Board::audio_power_state();
+        respond("%s | AVCC=%s DVDD=%s analog=%s MCLK=%s reset=%s amp request=%s",
+                playback_.phase_name(), on_off(power.avcc), on_off(power.dvdd), on_off(power.analog),
+                on_off(power.mclk), power.reset_released ? "released" : "asserted", on_off(power.amp_requested));
+        break;
+    }
+    case Command::usb_status: {
+        const auto usb = usb_.state();
+        respond("USB %s configuration=%u audio alt=%u suspended=%u VBUS=%s selected rate=%" PRIu32 " Hz",
+                usb.high_speed ? "480 Mbit/s" : "12 Mbit/s", unsigned(usb.configured),
+                unsigned(usb.streaming), unsigned(usb.suspended), on_off(usb.vbus), usb.rate);
+        break;
+    }
+    case Command::audio_stats:
+        respond("PCM=%u/%u frames underruns=%" PRIu32 " overruns=%" PRIu32 " malformed=%" PRIu32
+                " USB errors=%" PRIu32 " stream faults=%" PRIu32,
+                board_.queued_frames(), PcmRing::capacity, counters.underrun_blocks, counters.overruns,
+                counters.malformed_packets, counters.usb_transfer_errors, counters.stream_faults);
+        break;
+    case Command::temperature:
+        start_temperature(now);
+        break;
+    case Command::log_debug:
+        logging::set_level(logging::Level::debug);
+        respond("Log level debug");
+        break;
+    case Command::log_info:
+        logging::set_level(logging::Level::info);
+        respond("Log level info");
+        break;
+    case Command::reboot:
+        respond("Rebooting");
+        reboot_session_ = session_;
+        reboot_requested_at_ = now;
+        playback_.request_shutdown();
+        logging::write(logging::Level::info, "Reboot requested over USB");
+        break;
+    case Command::invalid:
+        respond("Invalid command");
+        break;
+    case Command::none:
+        break;
+    }
+}
+
+void Console::start_dac(Command command, std::uint32_t now)
+{
+    switch (playback_.dac_access()) {
+    case DacAccess::off:
+        respond("DAC off");
+        return;
+    case DacAccess::busy:
+        respond("DAC busy");
+        return;
+    case DacAccess::ready:
+        break;
+    }
+    const auto stream = usb_.request();
+    if (!stream.rate) {
+        respond("DAC playback stopped");
+        return;
+    }
+    operation_ = command;
+    dac_index_ = 0;
+    next_dac_read_ = now;
+    dac_session_ = stream.session;
+    dac_stop_sequence_ = stream.stop_sequence;
+    dac_lock_sequence_ = board_.lock_sequence();
+    dpll_ratio_ = 0;
+}
+
+void Console::service_dac(std::uint32_t now)
+{
+    if (static_cast<std::int32_t>(now - next_dac_read_) < 0) {
+        return;
+    }
+    const auto stream = usb_.request();
+    if (playback_.dac_access() != DacAccess::ready || stream.session != dac_session_ ||
+        stream.stop_sequence != dac_stop_sequence_) {
+        respond("DAC read interrupted by playback transition");
+        operation_ = Command::none;
+        return;
+    }
+    next_dac_read_ = now + 1;
+    std::uint8_t address = chip_status;
+    if (operation_ == Command::dac_dump) {
+        address = dump_registers[dac_index_];
+    } else if (operation_ == Command::dac_lock && dac_index_ > 0 && dac_index_ <= dpll_bytes) {
+        address = dpll_lsb + dac_index_ - 1;
+    }
+
+    std::uint8_t value;
+    if (!board_.read_diagnostic_dac(address, value)) {
+        respond("DAC I2C read failed at 0x%02X", unsigned(address));
+        operation_ = Command::none;
+        return;
+    }
+
+    if (operation_ == Command::dac_info) {
+        const auto id = (value >> 2) & 7u;
+        respond("DAC %s ID=0x%X revision=%c status=0x%02X", id == 4 ? "ES9018K2M" : "unknown",
+                id, (value & 0x20) ? 'V' : 'W', unsigned(value));
+        operation_ = Command::none;
+    } else if (operation_ == Command::dac_dump) {
+        respond("0x%02X 0x%02X", unsigned(address), unsigned(value));
+        if (++dac_index_ == dump_registers.size()) {
+            operation_ = Command::none;
+        }
+    } else if (address != chip_status) {
+        // Reading the ratio LSB first latches the remaining bytes in the DAC.
+        dpll_ratio_ |= std::uint32_t{value} << (8 * (dac_index_ - 1));
+        ++dac_index_;
+    } else if ((value & 1) == 0 || !board_.locked()) {
+        respond("DPLL unlocked, measured rate unavailable");
+        operation_ = Command::none;
+    } else if (board_.lock_sequence() != dac_lock_sequence_) {
+        respond("DPLL lock changed, measured rate unavailable");
+        operation_ = Command::none;
+    } else if (dac_index_ == dpll_bytes + 1) {
+        respond("DPLL locked, measured rate=%" PRIu32 " Hz (nominal 80 MHz MCLK)", dpll_rate(dpll_ratio_));
+        operation_ = Command::none;
+    } else {
+        ++dac_index_;
+    }
+}
+
+void Console::start_temperature(std::uint32_t now)
+{
+    const bool gate_enabled = (CCM->CCGR2 & CCM_CCGR2_CG6_MASK) != 0;
+    if (!gate_enabled) {
+        CLOCK_EnableClock(kCLOCK_Ocotp);
+    }
+    temperature_calibration_ = OCOTP->ANA1;
+    if (!gate_enabled) {
+        CLOCK_DisableClock(kCLOCK_Ocotp);
+    }
+    const auto hot = (temperature_calibration_ & TEMPMON_HOTCOUNTMASK) >> TEMPMON_HOTCOUNTSHIFT;
+    const auto room = (temperature_calibration_ & TEMPMON_ROOMCOUNTMASK) >> TEMPMON_ROOMCOUNTSHIFT;
+    if (hot == 0 || room <= hot || (temperature_calibration_ & TEMPMON_HOTTEMPMASK) <= 25) {
+        respond("Temperature calibration unavailable");
+        return;
+    }
+    TEMPMON->TEMPSENSE1_CLR = TEMPMON_TEMPSENSE1_MEASURE_FREQ_MASK; // One conversion.
+    TEMPMON->TEMPSENSE0_CLR = TEMPMON_TEMPSENSE0_POWER_DOWN_MASK;
+    TEMPMON->TEMPSENSE0_SET = TEMPMON_TEMPSENSE0_MEASURE_TEMP_MASK;
+    temperature_started_ = now;
+    operation_ = Command::temperature;
+}
+
+void Console::service_temperature(std::uint32_t now)
+{
+    const auto elapsed = now - temperature_started_;
+    if (!elapsed) {
+        return;
+    }
+    const auto sense = TEMPMON->TEMPSENSE0;
+    if (sense & TEMPMON_TEMPSENSE0_FINISHED_MASK) {
+        const auto count = int((sense & TEMPMON_TEMPSENSE0_TEMP_CNT_MASK) >> TEMPMON_TEMPSENSE0_TEMP_CNT_SHIFT);
+        const auto hot = int((temperature_calibration_ & TEMPMON_HOTCOUNTMASK) >> TEMPMON_HOTCOUNTSHIFT);
+        const auto room = int((temperature_calibration_ & TEMPMON_ROOMCOUNTMASK) >> TEMPMON_ROOMCOUNTSHIFT);
+        const auto hot_c = int((temperature_calibration_ & TEMPMON_HOTTEMPMASK) >> TEMPMON_HOTTEMPSHIFT);
+        const auto tenths = hot_c * 10 - (count - hot) * (hot_c - 25) * 10 / (room - hot);
+        const auto magnitude = tenths < 0 ? -tenths : tenths;
+        respond("MCU die temperature %s%d.%d C", tenths < 0 ? "-" : "", magnitude / 10, magnitude % 10);
+    } else if (elapsed >= 25) {
+        respond("Temperature conversion timed out");
+    } else {
+        return;
+    }
+    stop_temperature();
+    operation_ = Command::none;
+}
+
+void Console::service_reboot(std::uint32_t now)
+{
+    if (!playback_.shutdown_complete()) {
+        return;
+    }
+    if ((!pending_reply_.size && port_.replies_idle(*reboot_session_) && logging::uart_idle()) ||
+        now - reboot_requested_at_ >= 100) {
+        NVIC_SystemReset();
+    }
+}
+
+} // namespace mizunagi

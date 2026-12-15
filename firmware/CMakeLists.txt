@@ -78,7 +78,8 @@ add_executable(mizunagi.elf
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
 if(MIZUNAGI_USB_CDC)
-    target_sources(mizunagi.elf PRIVATE src/usb_cdc.cpp)
+    target_sources(mizunagi.elf PRIVATE src/console.cpp src/usb_cdc.cpp)
+    target_include_directories(mizunagi.elf SYSTEM PRIVATE "${drivers}/tempmon")
 endif()
 target_include_directories(mizunagi.elf PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(mizunagi.elf SYSTEM PRIVATE

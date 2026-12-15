@@ -22,6 +22,25 @@ Every build streams firmware logs from LPUART1 TX on TP6. Connect a 3.3 V UART a
 
 Use `just build -DMIZUNAGI_USB_CDC=ON` to add the **Mizunagi Diagnostics** USB serial port. Open the port with DTR asserted to receive live log messages. Use `-DMIZUNAGI_USB_CDC=OFF` to return to the default USB configuration.
 
+### USB diagnostic commands
+
+Send one command per line over the USB serial port using Enter. Replies and live logs share the port. USB line coding is independent of the hardware UART. If the host falls behind, firmware may drop USB log copies while command replies wait for space.
+
+| Command | Output or action |
+| --- | --- |
+| `status` | Uptime, VBUS, jack confirmation, USB and playback state, DAC readiness, and amp request. |
+| `dac info` | ES9018K2M chip ID and silicon revision. |
+| `dac dump` | Address and value of each documented DAC register, one per line. |
+| `dac lock` | DPLL lock and measured sample rate calculated with the nominal 80 MHz DAC clock. |
+| `power status` | Sequencing phase and requested rail, MCLK, reset, and amp states. |
+| `usb status` | Bus speed, configuration, audio alternate setting, suspend state, and selected sample rate. |
+| `audio stats` | PCM buffer fill, underruns, overruns, malformed packets, USB errors, and stream faults. |
+| `temp` | Factory-calibrated MCU die temperature in degrees Celsius. |
+| `log level debug` / `log level info` | Change log verbosity for both outputs until reboot. |
+| `reboot` | Disable the amp, complete audio power-down, and restart the MCU. |
+
+The DAC commands return `DAC off` at idle. For live DAC readings, start high-speed playback first. At full speed, the diagnostics are available and the DAC remains off.
+
 ## Flash via ROM USB
 
 `just flash` builds the firmware with the current CMake settings. The first run uses Python's `venv` and `pip` to install NXP SPSDK under `build/`, fetches the pinned SDK if needed, and builds and packages the RT1010 RAM flashloader. Later runs reuse the installation and build incrementally.

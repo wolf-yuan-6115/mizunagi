@@ -5,6 +5,10 @@
 #include "settings.hpp"
 #include "usb_audio.hpp"
 
+#if MIZUNAGI_USB_CDC
+#include "console.hpp"
+#endif
+
 #include "fsl_device_registers.h"
 
 void firmware_main()
@@ -17,6 +21,9 @@ void firmware_main()
     LedStrip leds;
     LedDisplay display(settings::loudest);
     DebouncedButton up, down, mode;
+#if MIZUNAGI_USB_CDC
+    Console console(board, usb, playback);
+#endif
 
     board.initialize();
     logging::initialize();
@@ -78,6 +85,9 @@ void firmware_main()
         const auto state = usb.display_state(now);
         leds.service(display.update(now, state.awake, change_mode, state.attenuation, state.muted, state.peak),
                      !state.awake);
+#if MIZUNAGI_USB_CDC
+        console.service(now);
+#endif
         __WFI();
     }
 }

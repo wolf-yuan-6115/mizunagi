@@ -3,6 +3,10 @@
 #include "audio.hpp"
 #include "descriptors.hpp"
 #include "usb_vbus.hpp"
+#if MIZUNAGI_USB_CDC
+#include "byte_queue.hpp"
+#include "console_line.hpp"
+#endif
 
 #include <array>
 #include <cassert>
@@ -115,6 +119,50 @@ void cdc_request_test()
     assert(control.set_line_coding(requested) && control.line_coding == requested && !control.dtr);
     assert(!control.set_line_coding(std::span{requested}.first(6)) && control.line_coding == requested);
 }
+
+void console_line_test()
+{
+    ConsoleLine line;
+    const auto enter = [&line](std::string_view text, char end = '\n') {
+        for (const char byte : text) {
+            assert(line.add(byte) == Command::none);
+        }
+        return line.add(end);
+    };
+    assert(enter("  status\t", '\r') == Command::status);
+    assert(line.add('\n') == Command::none);
+    assert(enter("dac info") == Command::dac_info);
+    assert(enter("dac dump") == Command::dac_dump);
+    assert(enter("dac lock") == Command::dac_lock);
+    assert(enter("power status") == Command::power_status);
+    assert(enter("usb status") == Command::usb_status);
+    assert(enter("audio stats") == Command::audio_stats);
+    assert(enter("temp") == Command::temperature);
+    assert(enter("log level debug") == Command::log_debug);
+    assert(enter("log level info") == Command::log_info);
+    assert(enter("reboot") == Command::reboot);
+    assert(enter("reboot now") == Command::invalid);
+    assert(enter({"reboot\0tail", 11}) == Command::invalid);
+    for (unsigned i = 0; i < 65; ++i) {
+        assert(line.add(' ') == Command::none);
+    }
+    assert(enter("reboot") == Command::invalid);
+    assert(enter(" status ") == Command::status);
+}
+
+void console_queue_test()
+{
+    ByteQueue<8> queue;
+    assert(queue.write(std::span{"abcdefg", 7}));
+    assert(!queue.write(std::span{"12", 2}));
+    std::array<char, 8> bytes{};
+    assert(queue.peek(bytes) == 7 && std::string_view(bytes.data(), 7) == "abcdefg");
+    queue.consume(5);
+    assert(queue.write(std::span{"hijklm", 6}));
+    assert(queue.peek(bytes) == 8 && std::string_view(bytes.data(), 8) == "fghijklm");
+    queue.reset();
+    assert(queue.empty());
+}
 #endif
 
 void vbus_dip_test()
@@ -134,6 +182,8 @@ void test_usb()
     descriptor_test();
 #if MIZUNAGI_USB_CDC
     cdc_request_test();
+    console_line_test();
+    console_queue_test();
 #endif
     vbus_dip_test();
 }

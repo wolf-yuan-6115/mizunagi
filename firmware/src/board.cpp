@@ -437,6 +437,27 @@ std::optional<unsigned> Board::dma_position(std::uint32_t session) const
 
 unsigned Board::queued_frames() const { return pcm.size(); }
 
+#if MIZUNAGI_USB_CDC
+AudioPowerState Board::audio_power_state()
+{
+    const auto outputs = GPIO1->DR;
+    const auto pin_high = [outputs](Output signal) {
+        return (outputs & (1u << output_pins[static_cast<unsigned>(signal)])) != 0;
+    };
+    return {pin_high(Output::avdd), pin_high(Output::dvdd), pin_high(Output::analog),
+            pin_high(Output::mclk), pin_high(Output::reset), (outputs & amp_pin) != 0};
+}
+
+bool Board::read_diagnostic_dac(std::uint8_t address, std::uint8_t& value)
+{
+    if (read_dac(address, value)) {
+        return true;
+    }
+    audio_error();
+    return false;
+}
+#endif
+
 extern "C" void SysTick_Handler()
 {
     ticks.fetch_add(1, std::memory_order_relaxed);
