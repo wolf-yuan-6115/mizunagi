@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 namespace mizunagi {
 namespace {
@@ -159,7 +160,7 @@ UsbDisplayState UsbAudio::display_state(std::uint32_t now)
     const bool available = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && !display_interrupted_;
     const auto link = available ? (alternate_ ? DisplayLink::streaming : DisplayLink::idle) : DisplayLink::off;
     display_interrupted_ = false;
-    return {link, volume_.muted(), meter_.sample(now, led_refresh_ms)};
+    return {link, volume_.muted(), meter_.sample(now, led_refresh_ms), std::exchange(display_activity_, false)};
 }
 
 PlaybackRequest UsbAudio::request() const
@@ -184,6 +185,7 @@ void UsbAudio::local_volume_changed()
 void UsbAudio::change_stream()
 {
     ++session_;
+    display_activity_ = true;
     meter_.reset();
     feedback_.reset(*rate_);
     feedback_value_ = Feedback::nominal(rate_->hz);
@@ -297,6 +299,7 @@ usb_status_t UsbAudio::configure(unsigned config)
     }
 #endif
     configured_ = config == 1;
+    display_activity_ = true;
     return kStatus_USB_Success;
 }
 
@@ -332,6 +335,7 @@ usb_status_t UsbAudio::set_interface(unsigned interface, unsigned alt)
 
     close_stream();
     if (alt == 0) {
+        display_activity_ = true;
         return kStatus_USB_Success;
     }
     auto result = init_endpoint(uac::out_endpoint, max_packet_bytes, USB_ENDPOINT_ISOCHRONOUS, 1, out_done);
@@ -443,6 +447,7 @@ bool UsbAudio::write_control(const usb_setup_struct_t& setup, std::span<const st
             volume_.set_mute(muted);
         }
     }
+    display_activity_ = true;
     return true;
 }
 

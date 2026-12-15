@@ -203,6 +203,9 @@ void audio_idle_display_test()
     assert(display.update(entered - 1, streaming, none, 160, false, peak) == vu);
     constexpr Rgb half_white{26, 26, 26};
     constexpr LedFrame half_bar{half_white, half_white, half_white, half_white, half_white, half_white, half_white};
+    constexpr Rgb dim_white{31, 31, 31}, dim_half{16, 16, 16};
+    constexpr LedFrame dim_bar{dim_white, dim_white, dim_white, dim_white, dim_white, dim_white, dim_white};
+    constexpr LedFrame dim_half_bar{dim_half, dim_half, dim_half, dim_half, dim_half, dim_half, dim_half};
     assert(update(0) == black);
     assert(update(100) == half_bar);
     assert(update(200) == white_bar && update(600) == white_bar);
@@ -213,8 +216,11 @@ void audio_idle_display_test()
 
     constexpr unsigned closed_again = 3000;
     assert(update(closed_again) == black && update(closed_again + 200) == white_bar);
-    assert(update(closed_again + 119100) == white_bar);
-    assert(update(closed_again + 119200) == half_bar);
+    assert(update(closed_again + 59100) == white_bar);
+    assert(update(closed_again + 60100) == dim_half_bar);
+    assert(update(closed_again + 60200) == dim_bar);
+    assert(update(closed_again + 119100) == dim_bar);
+    assert(update(closed_again + 119200) == dim_half_bar);
     assert(update(closed_again + 119300) == black);
     assert(update(closed_again + 120000) == black);
     assert(update(closed_again + 121700) == black);
@@ -236,6 +242,52 @@ void audio_idle_display_test()
     assert((display.update(entered + 129700, idle, none, 200, false, 0).front() == white));
     assert(update(134530) == black);
     assert(update(135200) == white_bar);
+}
+
+void display_brightness_test()
+{
+    using DisplayLink::idle;
+    using DisplayLink::off;
+    using DisplayButton::volume;
+    constexpr LedFrame black{}, white{{{51, 51, 51}}}, dim_white{{{31, 31, 31}}};
+    constexpr Rgb green{0, 51, 0}, yellow{51, 34, 0}, dim_green{0, 31, 0}, dim_yellow{31, 20, 0};
+    constexpr std::uint32_t peak = 2147484;
+    constexpr std::uint32_t start = 0xfffffff0u;
+    LedDisplay display(120);
+    const auto update = [&](unsigned elapsed, DisplayButton button = none, std::uint8_t attenuation = 241,
+                            bool muted = false) {
+        return display.update(start + elapsed, streaming, button, attenuation, muted, 0);
+    };
+
+    update(0);
+    assert(update(179999) == white && update(180000) == dim_white);
+    assert(update(180001, volume) == white); // A press restores brightness even at a volume limit.
+    assert(update(360000) == white && update(360001) == dim_white);
+    assert(update(360002, none, 239) == white); // Host changes can leave the bar length identical.
+    assert(update(540002, none, 239) == dim_white);
+    assert(update(540003, none, 239, true) == white);
+    assert(update(540133, none, 239, true) == black);
+    assert(update(720133, none, 239, true) == black);
+    assert(update(720134, none, 239) == black);
+    assert(update(720264, none, 239) == white);
+
+    display.update(start + 900134, streaming, mode, 239, false, peak);
+    assert(display.update(start + 901134, streaming, none, 239, false, peak).front() == green);
+    const auto dim = display.update(start + 1080134, streaming, none, 239, false, 0x80000000u);
+    assert(dim[0] == dim_green && dim[6] == dim_yellow); // Audio peaks do not restart inactivity.
+    assert(display.update(start + 1080135, streaming, none, 239, false, 0x80000000u, true)[6] == yellow);
+
+    constexpr unsigned close = 1300000;
+    assert(display.update(start + close, idle, none, 239, false, 0) == black);
+    assert(display.update(start + close + 200, idle, none, 239, false, 0) == white);
+    assert(display.update(start + close + 60200, idle, none, 239, false, 0) == dim_white);
+    assert(display.update(start + close + 60201, idle, none, 239, false, 0, true) == white);
+    assert(display.update(start + close + 61700, idle, none, 239, false, 0) == white);
+    assert(display.update(start + close + 120000, idle, none, 239, false, 0, true) == black);
+    assert(display.update(start + close + 120001, streaming, none, 239, false, peak).front() == green);
+    assert(display.update(start + close + 300001, streaming, none, 239, false, peak).front() == dim_green);
+    assert(display.update(start + close + 300002, off, mode, 239, false, peak, true) == black);
+    assert((display.update(start + close + 300003, streaming, none, 239, false, peak).back() == Rgb{51, 22, 32}));
 }
 
 void usb_suspend_display_test()
@@ -271,6 +323,7 @@ void test_leds()
     volume_intro_test();
     vu_display_test();
     audio_idle_display_test();
+    display_brightness_test();
     usb_suspend_display_test();
 }
 

@@ -43,6 +43,7 @@ void firmware_main()
     std::uint32_t playback_faults = 0;
     std::uint32_t stream_faults = 0;
     std::uint32_t led_errors = 0;
+    bool previous_plug = false;
     for (;;) {
         usb.sample_vbus();
         const auto now = Board::milliseconds();
@@ -56,7 +57,10 @@ void firmware_main()
         if ((increase != decrease) && volume.step(increase)) {
             usb.local_volume_changed();
         }
-        playback.service(now, usb.request());
+        const auto request = usb.request();
+        const bool plug_changed = request.plug_confirmed != previous_plug;
+        previous_plug = request.plug_confirmed;
+        playback.service(now, request);
         const auto usb_state = usb.state();
         if (usb_state != previous_usb) {
             logging::write(logging::Level::info, "usb", "%s config=%u alt=%u suspend=%u VBUS=%u rate=%lu Hz",
@@ -83,7 +87,8 @@ void firmware_main()
             led_errors = count;
             logging::write(logging::Level::warning, "led", "DMA faults=%lu", static_cast<unsigned long>(count));
         }
-        const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak);
+        const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak,
+                                          state.activity || plug_changed);
         leds.service(frame, state.link != DisplayLink::streaming && frame == LedFrame{});
         console.service(now);
         __WFI();

@@ -47,14 +47,17 @@ class LedDisplay {
 public:
     explicit LedDisplay(std::uint8_t loudest) : loudest_(loudest) {}
     LedFrame update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
-                    bool muted, std::uint32_t peak);
+                    bool muted, std::uint32_t peak, bool activity = false);
 
 private:
     enum class Mode { volume, vu };
+    LedFrame render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned steps,
+                    bool adjusted, bool muted, std::uint32_t peak);
 
     const std::uint8_t loudest_;
     Mode mode_{Mode::volume};
     DisplayLink link_{DisplayLink::off};
+    bool muted_{};
     bool volume_during_intro_{};
     std::optional<std::uint32_t> blink_started_;
     std::optional<std::uint32_t> button_wake_at_;
@@ -63,6 +66,7 @@ private:
     std::optional<std::uint32_t> volume_changed_at_;
     std::optional<std::uint8_t> attenuation_;
     std::uint32_t last_update_{};
+    unsigned inactive_ms_{};
     unsigned overlay_progress_{};
     unsigned volume_fade_ms_{};
     LedFrame volume_from_{};

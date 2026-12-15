@@ -21,6 +21,9 @@ constexpr unsigned idle_period_ms = 1500;
 constexpr unsigned idle_fade_ms = 200;
 constexpr unsigned idle_fade_out_ms = 600;
 constexpr unsigned button_wake_ms = 5000;
+constexpr unsigned streaming_dim_ms = 180000;
+constexpr unsigned idle_dim_ms = 60000;
+constexpr unsigned dimmed_percent = 60;
 
 bool reached(std::uint32_t now, std::uint32_t deadline)
 {
@@ -161,14 +164,29 @@ bool JackDetect::confirmed(bool inserted, std::uint32_t now)
 }
 
 LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
-                            bool muted, std::uint32_t peak)
+                            bool muted, std::uint32_t peak, bool activity)
 {
     const bool adjusted = attenuation_ && *attenuation_ != attenuation;
     attenuation_ = attenuation;
+    const unsigned dim_after = link == DisplayLink::idle ? idle_dim_ms : streaming_dim_ms;
+    if (activity || link != link_ || button != DisplayButton::none || adjusted || muted != muted_) {
+        inactive_ms_ = 0;
+    } else {
+        inactive_ms_ += std::min<unsigned>(now - last_update_, dim_after - inactive_ms_);
+    }
+    muted_ = muted;
+
+    const unsigned steps = (50u * (255 - std::max(attenuation, loudest_))) / std::max(1, 255 - loudest_);
+    const auto frame = render(now, link, button, steps, adjusted, muted, peak);
+    return inactive_ms_ == dim_after ? mix({}, frame, dimmed_percent, 100) : frame;
+}
+
+LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned steps,
+                            bool adjusted, bool muted, std::uint32_t peak)
+{
     const unsigned elapsed = now - last_update_;
     last_update_ = now;
 
-    const unsigned steps = (50u * (255 - std::max(attenuation, loudest_))) / std::max(1, 255 - loudest_);
     const auto target = muted ? LedFrame{} : bar(steps, steps >= 35 ? red : white);
     volume_fade_ms_ += std::min(elapsed, volume_fade_ms - volume_fade_ms_);
     const auto volume = volume_fade_ms_ == volume_fade_ms ? volume_target_ :

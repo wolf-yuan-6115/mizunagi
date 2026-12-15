@@ -16,6 +16,7 @@ struct UsbDisplayState {
     DisplayLink link;
     bool muted;
     std::uint32_t peak;
+    bool activity;
 };
 
 struct UsbState {
@@ -90,6 +91,7 @@ private:
     bool suspended_{};
     bool vbus_{};
     bool display_interrupted_{};
+    bool display_activity_{};
     bool measuring_{};
     bool out_pending_{};
     bool feedback_pending_{};
