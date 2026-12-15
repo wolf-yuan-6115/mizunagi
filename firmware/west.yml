@@ -2,7 +2,7 @@ manifest:
   projects:
     - name: mcuxsdk-manifests
       url: https://github.com/nxp-mcuxpresso/mcuxsdk-manifests.git
-      revision: v26.09.00
+      revision: 0a103dfa35e7d6ae1eabf516488259fb9b423075 # v26.09.00
       path: manifests
       import:
         name-allowlist:
