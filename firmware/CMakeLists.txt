@@ -49,9 +49,11 @@ add_executable(mizunagi.elf
     src/main.cpp
     src/audio.cpp
     src/board.cpp
+    src/console.cpp
     src/controls.cpp
     src/led.cpp
     src/log.cpp
+    src/uart.cpp
     src/descriptors.cpp
     src/usb_audio.cpp
     src/playback.cpp
@@ -78,8 +80,7 @@ add_executable(mizunagi.elf
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
 if(MIZUNAGI_USB_CDC)
-    target_sources(mizunagi.elf PRIVATE src/console.cpp src/usb_cdc.cpp)
-    target_include_directories(mizunagi.elf SYSTEM PRIVATE "${drivers}/tempmon")
+    target_sources(mizunagi.elf PRIVATE src/usb_cdc.cpp)
 endif()
 target_include_directories(mizunagi.elf PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(mizunagi.elf SYSTEM PRIVATE
@@ -87,7 +88,7 @@ target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${drivers}/common" "${sdk}/arch/arm/CMSIS/Core/Include"
     "${evk}/xip" "${evk}/common/clock"
     "${drivers}/edma" "${drivers}/dmamux" "${drivers}/lpi2c" "${drivers}/sai" "${drivers}/pit"
-    "${drivers}/lpuart" "${nanoprintf}"
+    "${drivers}/lpuart" "${drivers}/tempmon" "${nanoprintf}"
     "${chapter9}" "${usb}/include" "${usb}/device" "${usb}/phy" "${osa}" "${osa}/config"
     "${sdk}/components/lists"
 )

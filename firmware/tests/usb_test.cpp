@@ -1,12 +1,11 @@
 #include "suites.hpp"
 
 #include "audio.hpp"
-#include "descriptors.hpp"
-#include "usb_vbus.hpp"
-#if MIZUNAGI_USB_CDC
 #include "byte_queue.hpp"
 #include "console_line.hpp"
-#endif
+#include "descriptors.hpp"
+#include "uart_rx.hpp"
+#include "usb_vbus.hpp"
 
 #include <array>
 #include <cassert>
@@ -119,6 +118,7 @@ void cdc_request_test()
     assert(control.set_line_coding(requested) && control.line_coding == requested && !control.dtr);
     assert(!control.set_line_coding(std::span{requested}.first(6)) && control.line_coding == requested);
 }
+#endif
 
 void console_line_test()
 {
@@ -163,7 +163,44 @@ void console_queue_test()
     queue.reset();
     assert(queue.empty());
 }
-#endif
+
+void uart_receive_test()
+{
+    UartRx rx;
+    ConsoleLine line;
+    const auto send = [&rx](std::string_view text) {
+        for (char byte : text) {
+            rx.receive(byte);
+        }
+    };
+    const auto next = [&] {
+        char byte;
+        while (rx.read(byte)) {
+            if (const auto command = line.add(byte); command != Command::none) {
+                return command;
+            }
+        }
+        return Command::none;
+    };
+
+    send("status\r\nreboo");
+    assert(next() == Command::status);
+    assert(next() == Command::none);
+    rx.lose_data();
+    send("t\r\nstatus\n");
+    assert(next() == Command::invalid);
+    assert(next() == Command::status);
+
+    for (unsigned i = 0; i < 256; ++i) {
+        rx.receive('\n');
+    }
+    send("bad\n"); // A full queue cannot accept the recovery marker yet.
+    assert(next() == Command::none);
+    send("reboot\rstatus\n");
+    assert(next() == Command::invalid);
+    assert(next() == Command::status);
+    assert(next() == Command::none);
+}
 
 void vbus_dip_test()
 {
@@ -182,9 +219,10 @@ void test_usb()
     descriptor_test();
 #if MIZUNAGI_USB_CDC
     cdc_request_test();
+#endif
     console_line_test();
     console_queue_test();
-#endif
+    uart_receive_test();
     vbus_dip_test();
 }
 

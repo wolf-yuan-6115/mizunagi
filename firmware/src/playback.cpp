@@ -32,7 +32,6 @@ const char* Playback::phase_name() const
     return "unknown";
 }
 
-#if MIZUNAGI_USB_CDC
 DacAccess Playback::dac_access() const
 {
     if (state_ == State::off) {
@@ -47,7 +46,6 @@ void Playback::request_shutdown()
     hw_.amp_off();
     hw_.silence();
 }
-#endif
 
 void Playback::begin_shutdown(std::uint32_t now)
 {
@@ -115,12 +113,10 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
     stop_sequence_ = request.stop_sequence;
     bool wanted = request.rate && (!analog_enabled_ || request.plug_confirmed) &&
                   (!session_blocked_ || request.session != blocked_session_);
-#if MIZUNAGI_USB_CDC
     if (shutting_down_) {
         force_stop = true;
         wanted = false;
     }
-#endif
 
     if (state_ >= State::avdd_wait && state_ <= State::warm_wait && (force_stop || !wanted)) {
         // An ordinary alt-0 stop can soft-mute before cutting the amp request.

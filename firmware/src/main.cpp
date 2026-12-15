@@ -1,13 +1,11 @@
 #include "board.hpp"
+#include "console.hpp"
 #include "controls.hpp"
 #include "led.hpp"
 #include "log.hpp"
 #include "settings.hpp"
+#include "uart.hpp"
 #include "usb_audio.hpp"
-
-#if MIZUNAGI_USB_CDC
-#include "console.hpp"
-#endif
 
 #include "fsl_device_registers.h"
 
@@ -21,12 +19,10 @@ void firmware_main()
     LedStrip leds;
     LedDisplay display(settings::loudest);
     DebouncedButton up, down, mode;
-#if MIZUNAGI_USB_CDC
     Console console(board, usb, playback);
-#endif
 
     board.initialize();
-    logging::initialize();
+    uart::initialize();
 #if MIZUNAGI_USB_CDC
     logging::set_mirror([](std::span<const char> line) { UsbAudio::cdc().mirror(line); });
 #endif
@@ -37,6 +33,7 @@ void firmware_main()
         board.amp_off();
         logging::write(logging::Level::error, "usb", "Startup failed");
         for (;;) {
+            console.service(Board::milliseconds());
             __WFI();
         }
     }
@@ -85,9 +82,7 @@ void firmware_main()
         const auto state = usb.display_state(now);
         leds.service(display.update(now, state.awake, change_mode, state.attenuation, state.muted, state.peak),
                      !state.awake);
-#if MIZUNAGI_USB_CDC
         console.service(now);
-#endif
         __WFI();
     }
 }

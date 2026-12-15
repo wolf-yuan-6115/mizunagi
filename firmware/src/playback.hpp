@@ -6,9 +6,7 @@ namespace mizunagi {
 
 enum class Output { avdd, dvdd, mclk, analog, reset };
 enum class AmpEnable { enabled, request_changed, lock_changed };
-#if MIZUNAGI_USB_CDC
 enum class DacAccess { off, busy, ready };
-#endif
 
 class PlaybackHardware {
 public:
@@ -45,11 +43,9 @@ public:
     const char* phase_name() const;
     const char* fault_reason() const { return fault_reason_; }
     std::uint32_t fault_count() const { return fault_count_; }
-#if MIZUNAGI_USB_CDC
     DacAccess dac_access() const;
     void request_shutdown();
     bool shutdown_complete() const { return shutting_down_ && state_ == State::off && !off_guard_; }
-#endif
 
 private:
     enum class State {
@@ -87,9 +83,7 @@ private:
     bool dac_ready_{};
     bool lock_seen_{};
     bool muted_{true};
-#if MIZUNAGI_USB_CDC
     bool shutting_down_{};
-#endif
 };
 
 } // namespace mizunagi

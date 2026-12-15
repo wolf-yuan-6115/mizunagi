@@ -444,7 +444,6 @@ std::optional<unsigned> Board::dma_position(std::uint32_t session) const
 
 unsigned Board::queued_frames() const { return pcm.size(); }
 
-#if MIZUNAGI_USB_CDC
 AudioPowerState Board::audio_power_state()
 {
     const auto outputs = GPIO1->DR;
@@ -463,7 +462,6 @@ bool Board::read_diagnostic_dac(std::uint8_t address, std::uint8_t& value)
     audio_error();
     return false;
 }
-#endif
 
 extern "C" void SysTick_Handler()
 {

@@ -32,7 +32,6 @@ struct Counters {
 
 extern Counters counters;
 
-#if MIZUNAGI_USB_CDC
 struct AudioPowerState {
     bool avcc;
     bool dvdd;
@@ -41,7 +40,6 @@ struct AudioPowerState {
     bool reset_released;
     bool amp_requested;
 };
-#endif
 
 class Board final : public PlaybackHardware {
 public:
@@ -82,10 +80,8 @@ public:
     void receive(std::uint32_t session, std::span<const std::byte> packet);
     std::optional<unsigned> dma_position(std::uint32_t session) const;
     unsigned queued_frames() const;
-#if MIZUNAGI_USB_CDC
     static AudioPowerState audio_power_state();
     bool read_diagnostic_dac(std::uint8_t address, std::uint8_t& value);
-#endif
 
 private:
     bool jack_inserted() const;

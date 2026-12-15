@@ -201,7 +201,6 @@ void fault_and_bench_test()
     assert(!hw.amp && hw.running_rate == 48000 && !hw.muted && hw.last_attenuation == 160);
 }
 
-#if MIZUNAGI_USB_CDC
 void console_shutdown_test()
 {
     Volume volume(120);
@@ -234,7 +233,6 @@ void console_shutdown_test()
     playback.service(600, request);
     assert(hw.events.size() == 10 && !hw.amp);
 }
-#endif
 
 } // namespace
 
@@ -245,9 +243,7 @@ void test_playback()
     amp_interlock_test();
     cold_restart_wrap_test();
     fault_and_bench_test();
-#if MIZUNAGI_USB_CDC
     console_shutdown_test();
-#endif
 }
 
 } // namespace mizunagi::tests

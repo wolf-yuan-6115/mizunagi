@@ -16,12 +16,10 @@ struct Line {
 };
 
 // Foreground only. Every formatted line ends with CRLF, including truncated lines.
-void initialize();
 void set_level(Level level);
 void write(Level level, const char* subsystem, const char* format, ...) __attribute__((format(printf, 3, 4)));
-bool uart_idle();
-#if MIZUNAGI_USB_CDC
 Line format_reply(const char* format, std::va_list args);
+#if MIZUNAGI_USB_CDC
 void set_mirror(void (*sink)(std::span<const char>));
 #endif
 
