@@ -15,6 +15,17 @@ struct UsbDisplayState {
     std::uint32_t peak;
 };
 
+struct UsbState {
+    bool high_speed;
+    bool configured;
+    bool suspended;
+    bool vbus;
+    bool streaming;
+    std::uint32_t rate;
+
+    bool operator==(const UsbState&) const = default;
+};
+
 class UsbAudio {
 public:
     UsbAudio(Board& board, Volume& volume, uac::Identity identity, std::uint8_t rate_mask);
@@ -24,6 +35,7 @@ public:
     void sample_vbus();
     UsbDisplayState display_state(std::uint32_t now);
     PlaybackRequest request() const;
+    UsbState state() const;
     void local_volume_changed();
 
     usb_status_t event(usb_device_handle handle, std::uint32_t event);

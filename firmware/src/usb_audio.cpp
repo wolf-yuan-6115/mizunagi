@@ -155,6 +155,12 @@ PlaybackRequest UsbAudio::request() const
     return {stream ? rate_ : nullptr, session_, board_.stop_sequence(), board_.interlock(), board_.jack_confirmed()};
 }
 
+UsbState UsbAudio::state() const
+{
+    InterruptGuard guard;
+    return {high_speed_, configured_, suspended_, vbus_, alternate_, rate_->hz};
+}
+
 void UsbAudio::local_volume_changed()
 {
     volume_changed_.store(true, std::memory_order_release);

@@ -14,3 +14,7 @@ manifest:
           - mcux-devices-rt
           - usb
           - mcu_bootloader
+    - name: nanoprintf
+      url: https://github.com/charlesnicholson/nanoprintf.git
+      revision: 115c916031ef51b73c5c373852fa550eaf134d49 # v0.8.0
+      path: nanoprintf

@@ -18,6 +18,8 @@ just build
 
 The firmware image is `build/firmware/mizunagi.bin`. The ELF and map file are in the same directory.
 
+Every build streams firmware logs from LPUART1 TX on TP6. Connect a 3.3 V UART adapter's RX to TP6 and ground to TP2, then open the terminal at 115200 baud, 8N1. The boot message and USB startup failures are available before USB enumeration.
+
 ## Flash via ROM USB
 
 `just flash` builds the firmware with the current CMake settings. The first run uses Python's `venv` and `pip` to install NXP SPSDK under `build/`, fetches the pinned SDK if needed, and builds and packages the RT1010 RAM flashloader. Later runs reuse the installation and build incrementally.

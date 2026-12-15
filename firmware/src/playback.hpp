@@ -39,6 +39,9 @@ public:
         : hw_(hw), volume_(volume), analog_enabled_(analog_enabled) {}
 
     void service(std::uint32_t now, const PlaybackRequest& request);
+    const char* phase_name() const;
+    const char* fault_reason() const { return fault_reason_; }
+    std::uint32_t fault_count() const { return fault_count_; }
 
 private:
     enum class State {
@@ -51,7 +54,7 @@ private:
     void qualify_lock(std::uint32_t now);
     bool qualified_lock_present() const;
     void switch_off_rails(std::uint32_t now);
-    void fault(std::uint32_t now);
+    void fault(std::uint32_t now, const char* reason);
 
     PlaybackHardware& hw_;
     const Volume& volume_;
@@ -67,6 +70,8 @@ private:
     std::uint32_t lock_since_{};
     std::uint32_t lock_sequence_{};
     std::uint32_t ramp_at_{};
+    std::uint32_t fault_count_{};
+    const char* fault_reason_{};
     std::uint8_t applied_attenuation_{startup_attenuation};
     bool off_guard_{};
     bool bias_ramping_{};

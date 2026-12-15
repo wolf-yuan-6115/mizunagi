@@ -31,8 +31,12 @@ set(chip "${rt}/MIMXRT1011")
 set(evk "${sdk}/examples/_boards/evkmimxrt1010")
 set(drivers "${sdk}/drivers")
 set(usb "${sdk}/middleware/usb")
+set(nanoprintf "${CMAKE_CURRENT_SOURCE_DIR}/.deps/sdk/nanoprintf" CACHE PATH "Pinned nanoprintf checkout")
 if(NOT EXISTS "${chip}/MIMXRT1011.h")
     message(FATAL_ERROR "Run just bootstrap to fetch the RT1010 SDK.")
+endif()
+if(NOT EXISTS "${nanoprintf}/nanoprintf.h")
+    message(FATAL_ERROR "Run just bootstrap to fetch nanoprintf.")
 endif()
 
 include(cmake/settings.cmake)
@@ -45,6 +49,7 @@ add_executable(mizunagi.elf
     src/board.cpp
     src/controls.cpp
     src/led.cpp
+    src/log.cpp
     src/descriptors.cpp
     src/usb_audio.cpp
     src/playback.cpp
@@ -59,6 +64,7 @@ add_executable(mizunagi.elf
     "${drivers}/edma/fsl_edma.c"
     "${drivers}/dmamux/fsl_dmamux.c"
     "${drivers}/lpi2c/fsl_lpi2c.c"
+    "${drivers}/lpuart/fsl_lpuart.c"
     "${drivers}/pit/fsl_pit.c"
     "${drivers}/sai/fsl_sai.c"
     "${usb}/device/usb_device_dci.c"
@@ -75,6 +81,7 @@ target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${drivers}/common" "${sdk}/arch/arm/CMSIS/Core/Include"
     "${evk}/xip" "${evk}/common/clock"
     "${drivers}/edma" "${drivers}/dmamux" "${drivers}/lpi2c" "${drivers}/sai" "${drivers}/pit"
+    "${drivers}/lpuart" "${nanoprintf}"
     "${chapter9}" "${usb}/include" "${usb}/device" "${usb}/phy" "${osa}" "${osa}/config"
     "${sdk}/components/lists"
 )

@@ -12,6 +12,26 @@ bool reached(std::uint32_t now, std::uint32_t deadline)
 
 } // namespace
 
+const char* Playback::phase_name() const
+{
+    switch (state_) {
+    case State::off: return "off";
+    case State::avdd_wait: return "AVCC settling";
+    case State::dvdd_wait: return "DVDD settling";
+    case State::reset_wait: return "clock and analog rails settling";
+    case State::probe: return "probing DAC";
+    case State::qualify: return "qualifying DPLL lock";
+    case State::prefill: return "waiting for PCM and bias";
+    case State::amp_wait: return "amp settling";
+    case State::running: return "running";
+    case State::warm_wait: return "changing sample rate";
+    case State::amp_off_guard: return "amp off guard";
+    case State::bias_down: return "ramping bias down";
+    case State::rail_guard: return "rail off guard";
+    }
+    return "unknown";
+}
+
 void Playback::begin_shutdown(std::uint32_t now)
 {
     hw_.amp_off();
@@ -23,11 +43,13 @@ void Playback::begin_shutdown(std::uint32_t now)
     state_ = State::amp_off_guard;
 }
 
-void Playback::fault(std::uint32_t now)
+void Playback::fault(std::uint32_t now, const char* reason)
 {
     blocked_session_ = session_;
     session_blocked_ = true;
     begin_shutdown(now);
+    fault_reason_ = reason;
+    ++fault_count_;
 }
 
 void Playback::restart_sai(std::uint32_t now, const PlaybackRequest& request)
@@ -37,7 +59,7 @@ void Playback::restart_sai(std::uint32_t now, const PlaybackRequest& request)
     muted_ = true;
     applied_attenuation_ = volume_.startup_code();
     if (!hw_.attenuation(applied_attenuation_) || !hw_.start_sai(*rate_, session_)) {
-        fault(now);
+        fault(now, "DAC attenuation or SAI startup failed");
         return;
     }
     qualify_lock(now);
@@ -93,7 +115,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
             return;
         }
         if (!hw_.mute(true)) {
-            fault(now);
+            fault(now, "DAC mute failed during rate change");
             return;
         }
         hw_.amp_off();
@@ -143,7 +165,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
         break;
     case State::probe:
         if (reached(now, deadline_)) {
-            fault(now);
+            fault(now, "DAC identification timed out");
         } else if (reached(now, probe_at_)) {
             probe_at_ = now + 1;
             if (hw_.dac_identified()) {
@@ -151,7 +173,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
                 if (hw_.configure_dac()) {
                     restart_sai(now, request);
                 } else {
-                    fault(now);
+                    fault(now, "DAC configuration failed");
                 }
             }
         }
@@ -170,7 +192,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
         const auto locked_at = lock_since_ + 10;
         if (!lock_seen_ || !reached(now, locked_at) || !reached(deadline_, locked_at)) {
             if (reached(now, deadline_)) {
-                fault(now);
+                fault(now, "DPLL lock timed out");
             }
             break;
         }
@@ -205,7 +227,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
             const auto startup = volume_.startup_code();
             if (startup > applied_attenuation_) {
                 if (!hw_.attenuation(startup)) {
-                    fault(now);
+                    fault(now, "DAC startup attenuation failed");
                     break;
                 }
                 applied_attenuation_ = startup;
@@ -216,13 +238,13 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
         break;
     case State::running: {
         if (!hw_.locked()) {
-            fault(now);
+            fault(now, "DPLL lock lost");
             break;
         }
         const bool desired_mute = volume_.muted();
         if (muted_ != desired_mute) {
             if (!hw_.mute(desired_mute)) {
-                fault(now);
+                fault(now, "DAC mute update failed");
                 break;
             }
             muted_ = desired_mute;
@@ -234,7 +256,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
                 const auto next = static_cast<std::uint8_t>(
                     applied_attenuation_ + (applied_attenuation_ < target ? 1 : -1));
                 if (!hw_.attenuation(next)) {
-                    fault(now);
+                    fault(now, "DAC volume update failed");
                     break;
                 }
                 applied_attenuation_ = next;
