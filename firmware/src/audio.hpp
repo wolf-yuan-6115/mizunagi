@@ -103,10 +103,7 @@ std::uint8_t usb_attenuation(std::int16_t volume, std::uint8_t loudest);
 
 class Volume {
 public:
-    explicit Volume(std::uint8_t loudest) : loudest_(loudest)
-    {
-        set_usb_volume(-startup_attenuation * db_step);
-    }
+    explicit Volume(std::uint8_t loudest);
 
     std::uint8_t startup_code() const;
     std::uint8_t attenuation() const { return attenuation_.load(std::memory_order_relaxed); }

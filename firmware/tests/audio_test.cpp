@@ -64,14 +64,27 @@ void clock_test()
 
 void volume_test()
 {
+    Volume bench(120);
+    assert(bench.attenuation() == 241 && bench.startup_code() == 241);
+    assert(bench.usb_volume() == -241 * db_step);
+    bench.set_usb_volume(-80 * 256);
+    assert(bench.attenuation() == 160 && bench.startup_code() == 160);
+    bench.set_usb_volume(-127 * 256);
+    assert(bench.attenuation() == 254 && bench.startup_code() == 254);
+
+    Volume narrow(254);
+    assert(narrow.attenuation() == 255);
+    assert(narrow.step(true) && narrow.attenuation() == 254 && !narrow.step(true));
+
     Volume volume(40);
-    assert(volume.usb_volume() == -60 * 256);
+    assert(volume.usb_volume() == -233 * db_step);
     assert(volume.usb_maximum() == -20 * 256);
     volume.set_usb_volume(-63 * 256);
     assert(volume.attenuation() == 126 && volume.startup_code() == 126);
     assert(volume.step(true) && volume.usb_volume() == -62 * 256);
     volume.set_usb_volume(0);
     assert(volume.attenuation() == 40 && !volume.step(true));
+    assert(volume.startup_code() == startup_attenuation);
     volume.set_mute(true);
     assert(volume.muted());
     volume.set_mute(false);

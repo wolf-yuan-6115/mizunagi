@@ -4,7 +4,7 @@ Mizunagi is a USB Audio Class 2 stereo headphone DAC. The private bench build ad
 
 The default build keeps the headphone amp off. Hardware qualification is pending.
 
-The volume buttons adjust playback volume. The Mode button switches the LEDs between a volume bar and a VU meter.
+Volume starts at 10% of the configured volume range, rounded to the nearest DAC step. The USB host can override it within the configured limit. The volume buttons adjust playback volume. The Mode button switches the LEDs between a volume bar and a VU meter.
 
 ## Build and test
 

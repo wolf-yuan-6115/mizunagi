@@ -144,6 +144,12 @@ std::uint8_t usb_attenuation(std::int16_t volume, std::uint8_t loudest)
     return static_cast<std::uint8_t>(std::clamp(attenuation, static_cast<int>(loudest), 255));
 }
 
+// Start one tenth of the way through the volume bar's range, at the nearest DAC step.
+Volume::Volume(std::uint8_t loudest)
+    : loudest_(loudest), attenuation_(255 - (255 - loudest + 5) / 10)
+{
+}
+
 std::uint8_t Volume::startup_code() const
 {
     return std::max(startup_attenuation, attenuation());

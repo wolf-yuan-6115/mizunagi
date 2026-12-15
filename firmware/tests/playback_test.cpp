@@ -61,13 +61,13 @@ void playback_test()
         assert(!hw.amp);
     }
     assert((hw.events == std::vector<unsigned>{1, 3, 5, 7, 9}));
-    assert(hw.running_rate == 48000 && hw.muted);
+    assert(hw.running_rate == 48000 && hw.muted && hw.last_attenuation == 241);
     playback.service(155, request);
     assert(hw.amp && hw.muted);
-    volume.set_usb_volume(-80 * 256);
+    volume.set_usb_volume(-123 * 256);
     playback.service(190, request);
     playback.service(191, request);
-    assert(hw.amp && !hw.muted && hw.last_attenuation == 160);
+    assert(hw.amp && !hw.muted && hw.last_attenuation == 246);
 
     request.rate = find_rate(384000);
     ++request.session;
@@ -105,6 +105,7 @@ void playback_test()
 void late_pcm_test()
 {
     Volume volume(120);
+    volume.set_usb_volume(-80 * 256);
     FakeBoard hw;
     hw.prefilled = false;
     Playback playback(hw, volume, true);
@@ -113,6 +114,7 @@ void late_pcm_test()
         playback.service(ms, request);
     }
     assert(hw.running_rate == 48000 && hw.muted && !hw.amp && hw.events.size() == 5);
+    assert(hw.last_attenuation == 160);
 
     hw.lock = false;
     ++hw.lock_edges;
@@ -194,6 +196,7 @@ void fault_and_bench_test()
     }
     assert(!hw.amp && hw.running_rate == 0 && hw.events.size() == 10);
     hw.identified = true;
+    volume.set_usb_volume(0);
     ++request.session;
     for (unsigned ms = 300; ms < 550; ++ms) {
         playback.service(ms, request);
