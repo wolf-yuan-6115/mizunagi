@@ -204,38 +204,38 @@ void audio_idle_display_test()
     constexpr Rgb half_white{26, 26, 26};
     constexpr LedFrame half_bar{half_white, half_white, half_white, half_white, half_white, half_white, half_white};
     assert(update(0) == black);
-    assert(update(65) == half_bar);
-    assert(update(130) == white_bar && update(400) == white_bar);
-    assert(update(465) == half_bar);
-    assert(update(530) == black && update(1000) == black);
-    assert(update(1065) == half_bar && update(1130) == white_bar);
+    assert(update(100) == half_bar);
+    assert(update(200) == white_bar && update(600) == white_bar);
+    assert(update(700) == half_bar);
+    assert(update(800) == black && update(1500) == black);
+    assert(update(1600) == half_bar && update(1700) == white_bar);
     assert(update(2100, streaming) == vu);
 
     constexpr unsigned closed_again = 3000;
-    assert(update(closed_again) == black && update(closed_again + 130) == white_bar);
-    assert(update(closed_again + 119400) == white_bar);
-    assert(update(closed_again + 119465) == half_bar);
-    assert(update(closed_again + 119530) == black);
+    assert(update(closed_again) == black && update(closed_again + 200) == white_bar);
+    assert(update(closed_again + 119100) == white_bar);
+    assert(update(closed_again + 119200) == half_bar);
+    assert(update(closed_again + 119300) == black);
     assert(update(closed_again + 120000) == black);
-    assert(update(closed_again + 122130) == black);
+    assert(update(closed_again + 121700) == black);
     assert(update(closed_again + 122001, idle, mode) == black);
     assert(update(closed_again + 123001) == red_bar); // VU to Volume while the sink is closed.
     assert(update(closed_again + 123002, streaming) == red_bar);
 
-    assert(update(127000) == black && update(127130) == white_bar);
+    assert(update(127000) == black && update(127200) == white_bar);
     assert(update(127400, idle, mode) == black);
     assert(update(127460)[4] == cyan); // Volume to VU while the sink is closed.
     assert(update(127500, streaming) == vu); // Reopen during the intro.
 
-    assert(update(128000) == black && update(128130) == white_bar);
+    assert(update(128000) == black && update(128200) == white_bar);
     assert(update(128500, idle, volume) == black);
     assert(update(128700) == red_bar); // A volume press wakes the VU display with the usual overlay.
     assert(update(128701, streaming) == vu);
-    assert(update(129000) == black && update(129130) == white_bar);
+    assert(update(129000) == black && update(129200) == white_bar);
     display.update(entered + 129500, idle, volume, 200, false, 0);
     assert((display.update(entered + 129700, idle, none, 200, false, 0).front() == white));
     assert(update(134530) == black);
-    assert(update(135130) == white_bar);
+    assert(update(135200) == white_bar);
 }
 
 void usb_suspend_display_test()
