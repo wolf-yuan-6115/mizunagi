@@ -1,6 +1,9 @@
 #pragma once
 
 #include "audio.hpp"
+#if MIZUNAGI_USB_CDC
+#include "cdc_acm.hpp"
+#endif
 
 namespace mizunagi::uac {
 
@@ -12,6 +15,13 @@ inline constexpr std::uint8_t out_endpoint = 0x01;
 inline constexpr std::uint8_t feedback_endpoint = 0x82;
 inline constexpr std::uint8_t status_endpoint = 0x83;
 inline constexpr unsigned status_bytes = 6;
+#if MIZUNAGI_USB_CDC
+inline constexpr unsigned cdc_descriptor_bytes = cdc::descriptor_bytes;
+#else
+inline constexpr unsigned cdc_descriptor_bytes = 0;
+#endif
+inline constexpr unsigned high_speed_bytes = 159 + cdc_descriptor_bytes;
+inline constexpr unsigned full_speed_bytes = 18 + cdc_descriptor_bytes;
 
 struct Identity {
     std::uint16_t vid;
@@ -24,10 +34,10 @@ struct Descriptors {
 
     std::array<std::uint8_t, 18> device;
     std::array<std::uint8_t, 10> qualifier;
-    std::array<std::uint8_t, 159> high_speed;
-    std::array<std::uint8_t, 18> full_speed;
-    std::array<std::uint8_t, 159> other_high_speed;
-    std::array<std::uint8_t, 18> other_full_speed;
+    std::array<std::uint8_t, high_speed_bytes> high_speed;
+    std::array<std::uint8_t, full_speed_bytes> full_speed;
+    std::array<std::uint8_t, high_speed_bytes> other_high_speed;
+    std::array<std::uint8_t, full_speed_bytes> other_full_speed;
 
     std::span<const std::uint8_t> configuration(bool high, bool other_speed) const;
     static std::span<const std::uint8_t> string(unsigned index, unsigned language);

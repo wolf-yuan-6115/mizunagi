@@ -31,7 +31,7 @@ void arm_vbus_latch()
 
 struct DmaBuffer {
     alignas(32) std::array<std::uint8_t, max_packet_bytes> out[2];
-    alignas(32) std::array<std::uint8_t, 160> setup_data;
+    alignas(32) std::array<std::uint8_t, uac::high_speed_bytes> setup_data;
     alignas(32) std::array<std::uint8_t, 4> feedback;
     alignas(32) std::array<std::uint8_t, uac::status_bytes> status;
 };
@@ -68,6 +68,10 @@ usb_status_t callback(usb_device_handle handle, std::uint32_t event, void*)
 }
 
 } // namespace
+
+#if MIZUNAGI_USB_CDC
+CdcAcm UsbAudio::cdc_;
+#endif
 
 UsbAudio::UsbAudio(Board& board, Volume& volume, uac::Identity identity, std::uint8_t rate_mask)
     : board_(board), volume_(volume), descriptors_(identity), rate_mask_(rate_mask), rate_(initial_rate(rate_mask))
@@ -119,6 +123,9 @@ void UsbAudio::irq()
         arm_feedback();
     }
     send_volume_notification();
+#if MIZUNAGI_USB_CDC
+    cdc_.service(configured_ && vbus_ && !suspended_ && !resetting_);
+#endif
 }
 
 void UsbAudio::apply_vbus(bool valid, bool latched)
@@ -127,10 +134,16 @@ void UsbAudio::apply_vbus(bool valid, bool latched)
     if (event == VbusEvent::interrupted) {
         board_.unsafe_stop();
         display_interrupted_ = true;
+#if MIZUNAGI_USB_CDC
+        cdc_.invalidate();
+#endif
     }
     if (event != VbusEvent::unchanged) {
         vbus_ = valid;
         change_stream();
+#if MIZUNAGI_USB_CDC
+        NVIC_SetPendingIRQ(USB_OTG1_IRQn);
+#endif
     }
 }
 
@@ -182,6 +195,9 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
     switch (event) {
     case kUSB_DeviceEventBusReset: {
         board_.unsafe_stop();
+#if MIZUNAGI_USB_CDC
+        cdc_.bus_reset();
+#endif
         arm_vbus_latch();
         configured_ = alternate_ = suspended_ = resetting_ = false;
         out_pending_ = feedback_pending_ = status_pending_ = false;
@@ -250,6 +266,9 @@ usb_status_t UsbAudio::configure(unsigned config)
         board_.unsafe_stop();
         close_stream();
         configured_ = false;
+#if MIZUNAGI_USB_CDC
+        cdc_.stop();
+#endif
         if (high_speed_) {
             USB_DeviceDeinitEndpoint(handle_, uac::status_endpoint);
         }
@@ -263,6 +282,17 @@ usb_status_t UsbAudio::configure(unsigned config)
             return result;
         }
     }
+#if MIZUNAGI_USB_CDC
+    if (config == 1) {
+        const auto result = cdc_.start(handle_, high_speed_);
+        if (result != kStatus_USB_Success) {
+            if (high_speed_) {
+                USB_DeviceDeinitEndpoint(handle_, uac::status_endpoint);
+            }
+            return result;
+        }
+    }
+#endif
     configured_ = config == 1;
     return kStatus_USB_Success;
 }
@@ -288,6 +318,11 @@ usb_status_t UsbAudio::set_interface(unsigned interface, unsigned alt)
     if (interface == uac::ac_interface) {
         return alt == 0 ? kStatus_USB_Success : kStatus_USB_InvalidRequest;
     }
+#if MIZUNAGI_USB_CDC
+    if (interface == cdc::control_interface(high_speed_) || interface == cdc::data_interface(high_speed_)) {
+        return alt == 0 ? kStatus_USB_Success : kStatus_USB_InvalidRequest;
+    }
+#endif
     if (!high_speed_ || interface != uac::as_interface) {
         return kStatus_USB_InvalidRequest;
     }
@@ -332,6 +367,12 @@ bool UsbAudio::get_interface(unsigned interface, std::uint8_t& alt) const
         alt = alternate_ ? 1 : 0;
         return true;
     }
+#if MIZUNAGI_USB_CDC
+    if (interface == cdc::control_interface(high_speed_) || interface == cdc::data_interface(high_speed_)) {
+        alt = 0;
+        return true;
+    }
+#endif
     return false;
 }
 
@@ -557,7 +598,11 @@ extern "C" usb_status_t USB_DeviceGetDescriptor(usb_device_handle, usb_setup_str
 extern "C" usb_status_t USB_DeviceGetClassReceiveBuffer(usb_device_handle, usb_setup_struct_t* setup,
                                                         std::uint32_t* length, std::uint8_t** buffer)
 {
-    if (!usb_instance->valid_write(*setup)) {
+    if (!usb_instance->valid_write(*setup)
+#if MIZUNAGI_USB_CDC
+        && !UsbAudio::cdc().valid_write(*setup)
+#endif
+    ) {
         return kStatus_USB_InvalidRequest;
     }
     *length = setup->wLength;
@@ -568,6 +613,14 @@ extern "C" usb_status_t USB_DeviceGetClassReceiveBuffer(usb_device_handle, usb_s
 extern "C" usb_status_t USB_DeviceProcessClassRequest(usb_device_handle, usb_setup_struct_t* setup,
                                                       std::uint32_t* length, std::uint8_t** buffer)
 {
+#if MIZUNAGI_USB_CDC
+    const bool in = (setup->bmRequestType & 0x80) != 0;
+    auto* cdc_buffer = in ? dma.setup_data.data() : *buffer;
+    if (UsbAudio::cdc().control(*setup, *length, cdc_buffer) == kStatus_USB_Success) {
+        *buffer = cdc_buffer;
+        return kStatus_USB_Success;
+    }
+#endif
     if ((setup->bmRequestType & 0x80) == 0) {
         return usb_instance->write_control(*setup, {*buffer, *length}) ?
             kStatus_USB_Success : kStatus_USB_InvalidRequest;
@@ -608,7 +661,11 @@ extern "C" usb_status_t USB_DeviceConfigureEndpointStatus(usb_device_handle hand
     if (ep == uac::status_endpoint && usb_instance->configuration() == 1) {
         return state ? USB_DeviceStallEndpoint(handle, ep) : USB_DeviceUnstallEndpoint(handle, ep);
     }
+#if MIZUNAGI_USB_CDC
+    return UsbAudio::cdc().endpoint_halt(ep, state != 0);
+#else
     return kStatus_USB_InvalidRequest;
+#endif
 }
 
 } // namespace mizunagi

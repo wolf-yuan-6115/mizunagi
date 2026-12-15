@@ -1,5 +1,6 @@
 #include "descriptors.hpp"
 
+#include <algorithm>
 #include <ranges>
 
 namespace mizunagi::uac {
@@ -26,6 +27,30 @@ constexpr auto vendor = string_descriptor(u"Mizunagi");
 constexpr auto product = string_descriptor(u"Mizunagi USB Audio");
 constexpr auto high_speed_required = string_descriptor(u"High-speed USB required");
 
+#if MIZUNAGI_USB_CDC
+constexpr auto console = string_descriptor(u"Mizunagi Diagnostics");
+
+constexpr std::array<std::uint8_t, cdc::descriptor_bytes> cdc_descriptor(bool hs)
+{
+    const auto control = cdc::control_interface(hs);
+    const auto data = cdc::data_interface(hs);
+    const auto bulk = cdc::bulk_packet(hs);
+    return {
+        8, 11, control, 2, 2, 2, 0, cdc::interface_string,
+        9, 4, control, 0, 1, 2, 2, 0, cdc::interface_string,
+        5, 0x24, 0, 0x20, 0x01, // CDC header 1.20
+        5, 0x24, 1, 0, data, // Call management
+        4, 0x24, 2, 2, // Line coding, control-line state and serial-state notification
+        5, 0x24, 6, control, data, // Union
+        7, 5, cdc::notification_endpoint, 3, cdc::notification_packet, 0,
+        static_cast<std::uint8_t>(cdc::notification_interval(hs)),
+        9, 4, data, 0, 2, 0x0a, 0, 0, 0,
+        7, 5, cdc::out_endpoint, 2, low(bulk), high(bulk), 0,
+        7, 5, cdc::in_endpoint, 2, low(bulk), high(bulk), 0,
+    };
+}
+#endif
+
 } // namespace
 
 Descriptors::Descriptors(Identity identity)
@@ -34,7 +59,8 @@ Descriptors::Descriptors(Identity identity)
              0x00, 0x01, 1, 2, 0, 1},
       qualifier{10, 6, 0x00, 0x02, 0xef, 0x02, 0x01, 64, 1, 0},
       high_speed{
-          9, 2, 159, 0, 2, 1, 0, 0x80, low((identity.max_power_ma + 1) / 2),
+          9, 2, low(high_speed_bytes), high(high_speed_bytes), 2 + 2 * MIZUNAGI_USB_CDC,
+          1, 0, 0x80, low((identity.max_power_ma + 1) / 2),
           8, 11, ac_interface, 2, 1, 0, 0x20, 0, // IAD
           9, 4, ac_interface, 0, 1, 1, 1, 0x20, 0,
           9, 0x24, 1, 0x00, 0x02, 4, 64, 0, 0, // AC header
@@ -51,11 +77,15 @@ Descriptors::Descriptors(Identity identity)
           8, 0x25, 1, 0, 0, 0, 0, 0,
           7, 5, feedback_endpoint, 0x11, 4, 0, 4,
       },
-      full_speed{9, 2, 18, 0, 1, 1, 0, 0x80, 50,
-                 9, 4, 0, 0, 0, 0xff, 0, 0, 3},
-      other_high_speed(high_speed),
-      other_full_speed(full_speed)
+      full_speed{9, 2, low(full_speed_bytes), high(full_speed_bytes), 1 + 2 * MIZUNAGI_USB_CDC,
+                 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 0xff, 0, 0, 3}
 {
+#if MIZUNAGI_USB_CDC
+    std::ranges::copy(cdc_descriptor(true), high_speed.end() - cdc::descriptor_bytes);
+    std::ranges::copy(cdc_descriptor(false), full_speed.end() - cdc::descriptor_bytes);
+#endif
+    other_high_speed = high_speed;
+    other_full_speed = full_speed;
     other_high_speed[1] = 7;
     other_full_speed[1] = 7;
 }
@@ -84,6 +114,9 @@ std::span<const std::uint8_t> Descriptors::string(unsigned index, unsigned langu
         case 1: return vendor;
         case 2: return product;
         case 3: return high_speed_required;
+#if MIZUNAGI_USB_CDC
+        case cdc::interface_string: return console;
+#endif
         }
     }
     return {};

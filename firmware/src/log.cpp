@@ -22,6 +22,9 @@ namespace {
 ByteQueue<1024> uart_tx;
 Level threshold = Level::info;
 bool uart_ready;
+#if MIZUNAGI_USB_CDC
+void (*mirror_sink)(std::span<const char>);
+#endif
 constexpr std::array prefixes{"[debug] ", "[info] ", "[warn] ", "[error] "};
 
 } // namespace
@@ -59,6 +62,10 @@ void initialize()
 
 void set_level(Level level) { threshold = level; }
 
+#if MIZUNAGI_USB_CDC
+void set_mirror(void (*sink)(std::span<const char>)) { mirror_sink = sink; }
+#endif
+
 void write(Level level, const char* message, ...)
 {
     if (level < threshold) {
@@ -71,6 +78,11 @@ void write(Level level, const char* message, ...)
     if (uart_ready && uart_tx.write(line.text())) {
         LPUART_EnableInterrupts(LPUART1, kLPUART_TxDataRegEmptyInterruptEnable);
     }
+#if MIZUNAGI_USB_CDC
+    if (mirror_sink) {
+        mirror_sink(line.text());
+    }
+#endif
 }
 
 bool uart_idle()

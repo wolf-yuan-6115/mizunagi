@@ -21,5 +21,8 @@ void initialize();
 void set_level(Level level);
 void write(Level level, const char* format, ...) __attribute__((format(printf, 2, 3)));
 bool uart_idle();
+#if MIZUNAGI_USB_CDC
+void set_mirror(void (*sink)(std::span<const char>));
+#endif
 
 } // namespace mizunagi::logging

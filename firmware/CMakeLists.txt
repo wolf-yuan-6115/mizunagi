@@ -4,6 +4,7 @@ project(mizunagi LANGUAGES C CXX ASM)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+option(MIZUNAGI_USB_CDC "Expose the USB CDC-ACM diagnostic console" OFF)
 
 if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
@@ -20,6 +21,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         src/playback.cpp
     )
     target_include_directories(mizunagi_tests PRIVATE src)
+    target_compile_definitions(mizunagi_tests PRIVATE MIZUNAGI_USB_CDC=$<BOOL:${MIZUNAGI_USB_CDC}>)
     target_compile_options(mizunagi_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
     add_test(NAME core COMMAND mizunagi_tests)
     return()
@@ -75,6 +77,9 @@ add_executable(mizunagi.elf
     "${sdk}/components/lists/fsl_component_generic_list.c"
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
+if(MIZUNAGI_USB_CDC)
+    target_sources(mizunagi.elf PRIVATE src/usb_cdc.cpp)
+endif()
 target_include_directories(mizunagi.elf PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${chip}" "${chip}/drivers" "${rt}/periph"
@@ -89,6 +94,7 @@ target_compile_definitions(mizunagi.elf PRIVATE
     CPU_MIMXRT1011DAE5A I2C_RETRY_TIMES=20000U
     XIP_EXTERNAL_FLASH=1 XIP_BOOT_HEADER_ENABLE=1 BOARD_FLASH_SIZE=0x200000U
     MIZUNAGI_FLASH_QUAD=$<BOOL:${MIZUNAGI_FLASH_QUAD}>
+    MIZUNAGI_USB_CDC=$<BOOL:${MIZUNAGI_USB_CDC}>
     __START=Mizunagi_Start __STARTUP_CLEAR_BSS=1
 )
 target_compile_options(mizunagi.elf PRIVATE

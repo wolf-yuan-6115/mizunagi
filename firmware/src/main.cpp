@@ -20,6 +20,9 @@ void firmware_main()
 
     board.initialize();
     logging::initialize();
+#if MIZUNAGI_USB_CDC
+    logging::set_mirror([](std::span<const char> line) { UsbAudio::cdc().mirror(line); });
+#endif
     logging::write(logging::Level::info, "Mizunagi boot, headphone amp %s",
                    settings::amp_enabled ? "enabled" : "disabled");
     leds.initialize();

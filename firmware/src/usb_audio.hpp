@@ -6,6 +6,10 @@
 #include "usb.h"
 #include "usb_device.h"
 
+#if MIZUNAGI_USB_CDC
+#include "usb_cdc.hpp"
+#endif
+
 namespace mizunagi {
 
 struct UsbDisplayState {
@@ -36,6 +40,9 @@ public:
     UsbDisplayState display_state(std::uint32_t now);
     PlaybackRequest request() const;
     UsbState state() const;
+#if MIZUNAGI_USB_CDC
+    static CdcAcm& cdc() { return cdc_; }
+#endif
     void local_volume_changed();
 
     usb_status_t event(usb_device_handle handle, std::uint32_t event);
@@ -49,6 +56,9 @@ public:
     std::size_t read_control(const usb_setup_struct_t& setup, std::span<std::uint8_t, 98> buffer) const;
 
 private:
+#if MIZUNAGI_USB_CDC
+    static CdcAcm cdc_;
+#endif
     static usb_status_t out_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
     static usb_status_t feedback_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
     static usb_status_t status_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
