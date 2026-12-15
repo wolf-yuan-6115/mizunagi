@@ -68,6 +68,10 @@ LedFrame meter(std::uint32_t peak)
 
 LedFrame boot_sweep(unsigned elapsed)
 {
+    constexpr Rgb pink{brightness, 22, 32};
+    constexpr Rgb mint{21, brightness, 34};
+    constexpr Rgb sky_blue{22, 34, brightness};
+    constexpr unsigned middle = led_count / 2;
     // Move the head from pixel 9 to just past pixel 0 so the tail can exit.
     constexpr int pixel_width = 100;
     constexpr int tail_width = 3 * pixel_width;
@@ -77,9 +81,28 @@ LedFrame boot_sweep(unsigned elapsed)
         const int distance = static_cast<int>(i) * pixel_width - head;
         const int intensity = distance < 0 ? pixel_width + distance :
                              (tail_width - distance) / 3;
-        frame[i] = mix(Rgb{}, white, std::clamp(intensity, 0, pixel_width), pixel_width);
+        const auto color = i < middle ? mix(sky_blue, mint, i, middle) :
+            mix(mint, pink, i - middle, led_count - 1 - middle);
+        frame[i] = mix(Rgb{}, color, std::clamp(intensity, 0, pixel_width), pixel_width);
     }
     return frame;
+}
+
+LedFrame volume_intro(unsigned elapsed)
+{
+    constexpr Rgb lavender{36, 21, brightness};
+    constexpr unsigned peak_ms = 270;
+    constexpr unsigned dip_ms = 470;
+    constexpr unsigned peak = 25;
+    constexpr unsigned dip = 10;
+    constexpr unsigned end = 40;
+    if (elapsed < peak_ms) {
+        return bar(elapsed * peak / peak_ms, lavender);
+    }
+    if (elapsed < dip_ms) {
+        return bar(peak - (elapsed - peak_ms) * (peak - dip) / (dip_ms - peak_ms), lavender);
+    }
+    return bar(dip + (elapsed - dip_ms) * (end - dip) / (intro_effect_ms - dip_ms), lavender);
 }
 
 LedFrame vu_intro(unsigned elapsed)
@@ -183,10 +206,10 @@ LedFrame LedDisplay::update(std::uint32_t now, bool awake, bool mode_pressed, st
         const unsigned age = now - *intro_started_;
         volume_during_intro_ |= adjusted && mode_ == Mode::vu;
         if (age < intro_effect_ms) {
-            return mode_ == Mode::volume ? bar(age * 50 / intro_effect_ms, white) : vu_intro(age);
+            return mode_ == Mode::volume ? volume_intro(age) : vu_intro(age);
         }
         if (age < intro_effect_ms + intro_fade_ms) {
-            const auto end = mode_ == Mode::volume ? bar(50, white) : LedFrame{};
+            const auto end = mode_ == Mode::volume ? volume_intro(intro_effect_ms) : LedFrame{};
             return mix(end, mode_ == Mode::volume ? volume : vu, age - intro_effect_ms, intro_fade_ms);
         }
         intro_started_.reset();

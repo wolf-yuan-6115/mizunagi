@@ -76,12 +76,14 @@ void led_retry_test()
 void volume_display_test()
 {
     constexpr Rgb white{51, 51, 51}, red{51, 0, 0}, off{};
+    constexpr Rgb pink{51, 22, 32}, mint{21, 51, 34};
     LedDisplay display(55);
     assert(display.update(0, false, false, 119, false, 0) == LedFrame{});
     const auto start = display.update(100, true, false, 119, false, 0);
-    assert(start.back() == white && start.front() == off);
-    const auto end = display.update(550, true, true, 119, false, 0);
-    assert(end.back() == off && end.front().red > 0);
+    assert(start.back() == pink && start.front() == off);
+    assert(display.update(290, true, false, 119, false, 0)[5] == mint);
+    const auto end = display.update(528, true, true, 119, false, 0);
+    assert(end.back() == off && end.front().blue == 50 && end.front().green > end.front().red);
 
     auto frame = display.update(800, true, false, 119, false, 0); // Step 34.
     assert(frame[0] == white && frame[6].red == 41 && frame[7] == off);
@@ -117,6 +119,24 @@ void volume_display_test()
     }
 }
 
+void volume_intro_test()
+{
+    constexpr Rgb lavender{36, 21, 51}, white{51, 51, 51}, off{};
+    LedDisplay display(120);
+    display.update(0, true, false, 241, false, 0);
+    display.update(800, true, true, 241, false, 0); // Enter VU mode.
+    constexpr unsigned start = 1800;
+    assert(display.update(start, true, true, 241, false, 0) == LedFrame{});
+    assert((display.update(start + 270, true, false, 241, false, 0) ==
+            LedFrame{lavender, lavender, lavender, lavender, lavender}));
+    assert((display.update(start + 470, true, false, 241, false, 0) == LedFrame{lavender, lavender}));
+    assert((display.update(start + 800, true, false, 241, false, 0) ==
+            LedFrame{lavender, lavender, lavender, lavender, lavender, lavender, lavender, lavender}));
+    const auto fading = display.update(start + 900, true, false, 241, false, 0);
+    assert((fading.front() == Rgb{44, 36, 51} && fading[7] == Rgb{18, 11, 26} && fading[8] == off));
+    assert(display.update(start + 1000, true, false, 241, false, 0) == LedFrame{white});
+}
+
 void vu_display_test()
 {
     constexpr Rgb green{0, 51, 0}, yellow{51, 34, 0}, red{51, 0, 0}, off{};
@@ -148,7 +168,7 @@ void vu_display_test()
 
     display.update(5800, true, true, 115, false, full);
     frame = display.update(6200, true, false, 115, false, full);
-    assert((frame.front() == Rgb{51, 51, 51} && frame.back() == off));
+    assert((frame.front() == Rgb{36, 21, 51} && frame.back() == off));
     display.update(6250, true, true, 115, false, full); // Interrupt the Volume intro.
     display.update(6500, true, false, 119, false, full); // Queue an overlay during the VU intro.
     display.update(7250, true, false, 119, false, full);
@@ -165,6 +185,7 @@ void test_leds()
     led_timing_test();
     led_retry_test();
     volume_display_test();
+    volume_intro_test();
     vu_display_test();
 }
 
