@@ -1,0 +1,9 @@
+[project]
+name = "mizunagi-case-builder"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "cadquery==2.8.0",
+    "numpy==2.5.3",
+    "shapely==2.2.0",
+]
