@@ -4,7 +4,7 @@ The application uses C++20. Use CMake with Ninja for builds, Just for developmen
 
 ## Commits
 
-Use a single Conventional Commit subject such as `feat: add USB audio feedback`. Leave the commit body empty. Commit each coherent, independently verified milestone as soon as its checks pass. Check the staged paths before committing. Keep the local `Mizunagi_Firmware_Datasheet.md` out of Git, along with generated images, build directories, and dependency checkouts. Record board checks as pending until measured on an assembled board.
+Use a single Conventional Commit subject such as `feat: add USB audio feedback`. Leave the commit body empty. Commit each coherent, independently verified milestone as soon as its checks pass. Check the staged paths before committing. Keep generated images, build directories, and dependency checkouts. Record board checks as pending until measured on an assembled board.
 
 ## Build configuration
 
