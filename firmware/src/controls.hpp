@@ -59,7 +59,8 @@ private:
     DisplayLink link_{DisplayLink::off};
     bool muted_{};
     bool volume_during_intro_{};
-    std::optional<std::uint32_t> blink_started_;
+    std::optional<std::uint32_t> idle_blink_started_;
+    std::optional<std::uint32_t> mute_blink_started_;
     std::optional<std::uint32_t> button_wake_at_;
     std::optional<std::uint32_t> boot_started_;
     std::optional<std::uint32_t> intro_started_;

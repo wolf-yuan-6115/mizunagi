@@ -7,6 +7,7 @@ namespace {
 
 constexpr std::uint8_t brightness = 51;
 constexpr Rgb white{brightness, brightness, brightness};
+constexpr Rgb green{0, brightness, 0};
 constexpr Rgb red{brightness, 0, 0};
 constexpr Rgb cyan{0, brightness, brightness};
 constexpr unsigned volume_fade_ms = 130;
@@ -17,9 +18,9 @@ constexpr unsigned boot_ms = boot_sweep_ms + volume_fade_ms;
 constexpr unsigned intro_effect_ms = 800;
 constexpr unsigned intro_fade_ms = 200;
 constexpr unsigned idle_blink_ms = 120000;
-constexpr unsigned idle_period_ms = 1500;
-constexpr unsigned idle_fade_ms = 200;
-constexpr unsigned idle_fade_out_ms = 600;
+constexpr unsigned blink_period_ms = 1500;
+constexpr unsigned blink_fade_ms = 200;
+constexpr unsigned blink_fade_out_ms = 600;
 constexpr unsigned button_wake_ms = 5000;
 constexpr unsigned streaming_dim_ms = 180000;
 constexpr unsigned idle_dim_ms = 60000;
@@ -58,6 +59,17 @@ LedFrame bar(unsigned steps, Rgb color)
     return frame;
 }
 
+LedFrame blink_bar(std::uint32_t elapsed, unsigned steps, Rgb color)
+{
+    constexpr unsigned fade_end = blink_fade_out_ms + blink_fade_ms;
+    const unsigned phase = elapsed % blink_period_ms;
+    if (phase >= fade_end) {
+        return {};
+    }
+    const unsigned fade = std::min({phase, blink_fade_ms, fade_end - phase});
+    return mix({}, bar(steps, color), fade, blink_fade_ms);
+}
+
 LedFrame meter(std::uint32_t peak)
 {
     // Q31 magnitudes at -60, -54, ..., -6 dBFS.
@@ -65,7 +77,6 @@ LedFrame meter(std::uint32_t peak)
         2147484, 4284793, 8549286, 17058069, 34035322,
         67909396, 135497058, 270352174, 539423504, 1076291389,
     };
-    constexpr Rgb green{0, brightness, 0};
     constexpr Rgb yellow{brightness, 34, 0};
     LedFrame frame{};
     for (unsigned i = 0; i < led_count && peak >= thresholds[i]; ++i) {
@@ -187,7 +198,7 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
     const unsigned elapsed = now - last_update_;
     last_update_ = now;
 
-    const auto target = muted ? LedFrame{} : bar(steps, steps >= 35 ? red : white);
+    const auto target = bar(steps, steps >= 35 ? red : green);
     volume_fade_ms_ += std::min(elapsed, volume_fade_ms - volume_fade_ms_);
     const auto volume = volume_fade_ms_ == volume_fade_ms ? volume_target_ :
         mix(volume_from_, volume_target_, volume_fade_ms_, volume_fade_ms);
@@ -198,6 +209,7 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
     }
 
     const bool idle = link == DisplayLink::idle;
+    const bool muted_stream = link == DisplayLink::streaming && muted;
     const bool link_changed = link != link_;
     if (link_changed) {
         if (link == DisplayLink::off) {
@@ -206,11 +218,17 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
             boot_started_ = now;
         }
         link_ = link;
-        blink_started_ = idle ? std::optional{now} : std::nullopt;
+        // Resuming into idle starts a fresh blink window, just like closing the sink.
+        idle_blink_started_ = idle ? std::optional{now} : std::nullopt;
         button_wake_at_.reset();
     }
-    if (blink_started_ && now - *blink_started_ >= idle_blink_ms) {
-        blink_started_.reset();
+    if (idle_blink_started_ && now - *idle_blink_started_ >= idle_blink_ms) {
+        idle_blink_started_.reset();
+    }
+    if (!muted_stream) {
+        mute_blink_started_.reset();
+    } else if (!mute_blink_started_) {
+        mute_blink_started_ = now;
     }
     if (button_wake_at_ && now - *button_wake_at_ >= button_wake_ms) {
         button_wake_at_.reset();
@@ -222,55 +240,51 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
     const bool awake = link == DisplayLink::streaming || button_wake_at_.has_value();
     if (link_changed || !awake) {
         intro_started_.reset();
+    }
+    const bool change_mode = awake && button == DisplayButton::mode;
+    if (change_mode) {
+        boot_started_.reset();
+        mode_ = mode_ == Mode::volume ? Mode::vu : Mode::volume;
+        intro_started_ = now;
+    }
+    if (link_changed || !awake || change_mode || muted_stream) {
         volume_changed_at_.reset();
         volume_during_intro_ = false;
         overlay_progress_ = 0;
     }
+
+    const auto blink_started = awake ? mute_blink_started_ : idle_blink_started_;
+    const auto blink = blink_started ? blink_bar(now - *blink_started, steps, idle ? white : green) : LedFrame{};
     if (boot_started_) {
         const unsigned age = now - *boot_started_;
         if (age < boot_ms) {
+            const auto& fade_target = idle || muted_stream ? blink : volume;
             return age < boot_sweep_ms ? boot_sweep(age) :
-                mix({}, volume, age - boot_sweep_ms, volume_fade_ms);
+                mix({}, fade_target, age - boot_sweep_ms, volume_fade_ms);
         }
         boot_started_.reset();
     }
     if (!awake) {
-        if (!muted && blink_started_) {
-            constexpr unsigned fade_end = idle_fade_out_ms + idle_fade_ms;
-            const unsigned phase = (now - *blink_started_) % idle_period_ms;
-            if (phase < fade_end) {
-                const unsigned fade = std::min({phase, idle_fade_ms, fade_end - phase});
-                return mix({}, bar(steps, white), fade, idle_fade_ms);
-            }
-        }
-        return {};
+        return blink;
     }
 
-    if (button == DisplayButton::mode) {
-        constexpr std::array modes{Mode::volume, Mode::vu};
-        const auto index = std::ranges::find(modes, mode_) - modes.begin();
-        mode_ = modes[(index + 1) % modes.size()];
-        intro_started_ = now;
-        volume_changed_at_.reset();
-        volume_during_intro_ = false;
-        overlay_progress_ = 0;
-    }
-    const auto vu = meter(muted || idle ? 0 : peak);
-    const bool show_volume = (!link_changed && adjusted) || (idle && button == DisplayButton::volume);
+    const bool live_vu = !idle && !muted_stream && mode_ == Mode::vu;
+    const auto base = muted_stream ? blink : live_vu ? meter(peak) : volume;
+    const bool show_volume = live_vu && !link_changed && adjusted;
     if (intro_started_) {
         const unsigned age = now - *intro_started_;
-        volume_during_intro_ |= show_volume && mode_ == Mode::vu;
+        volume_during_intro_ |= show_volume;
         if (age < intro_effect_ms) {
             return mode_ == Mode::volume ? volume_intro(age) : vu_intro(age);
         }
         if (age < intro_effect_ms + intro_fade_ms) {
             const auto end = mode_ == Mode::volume ? volume_intro(intro_effect_ms) : LedFrame{};
-            return mix(end, mode_ == Mode::volume ? volume : vu, age - intro_effect_ms, intro_fade_ms);
+            return mix(end, base, age - intro_effect_ms, intro_fade_ms);
         }
         intro_started_.reset();
     }
-    if (mode_ == Mode::volume) {
-        return volume;
+    if (!live_vu) {
+        return base;
     }
 
     // Advance in the previous direction before handling new input, so a reversal is continuous.
@@ -290,10 +304,10 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
         volume_during_intro_ = false;
     }
     if (overlay_progress_ == 0) {
-        return vu;
+        return base;
     }
     if (overlay_progress_ <= overlay_fade_ms) {
-        return mix(vu, {}, overlay_progress_, overlay_fade_ms);
+        return mix(base, {}, overlay_progress_, overlay_fade_ms);
     }
     return mix({}, volume, overlay_progress_ - overlay_fade_ms, overlay_fade_ms);
 }
