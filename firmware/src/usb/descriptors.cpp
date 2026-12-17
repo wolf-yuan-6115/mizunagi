@@ -26,6 +26,19 @@ constexpr auto english = string_descriptor(u"\u0409");
 constexpr auto vendor = string_descriptor(u"Mizunagi");
 constexpr auto product = string_descriptor(u"Mizunagi USB Audio");
 constexpr auto high_speed_required = string_descriptor(u"High-speed USB required");
+constexpr auto controls = string_descriptor(u"Mizunagi Controls");
+
+constexpr std::array<std::uint8_t, hid::descriptor_bytes> hid_descriptor(bool hs)
+{
+    std::array<std::uint8_t, hid::descriptor_bytes> descriptor{
+        9, 4, hid::interface_number(hs), 0, 1, 3, 0, 0, hid::interface_string,
+    };
+    const auto endpoint = std::ranges::copy(hid::class_descriptor, descriptor.begin() + 9).out;
+    std::ranges::copy(std::array<std::uint8_t, 7>{
+        7, 5, hid::in_endpoint, 3, hid::report_bytes, 0, hid::interval(hs),
+    }, endpoint);
+    return descriptor;
+}
 
 #if MIZUNAGI_USB_CDC
 constexpr auto console = string_descriptor(u"Mizunagi Diagnostics");
@@ -59,7 +72,7 @@ Descriptors::Descriptors(Identity identity)
              0x00, 0x01, 1, 2, 0, 1},
       qualifier{10, 6, 0x00, 0x02, 0xef, 0x02, 0x01, 64, 1, 0},
       high_speed{
-          9, 2, low(high_speed_bytes), high(high_speed_bytes), 2 + 2 * MIZUNAGI_USB_CDC,
+          9, 2, low(high_speed_bytes), high(high_speed_bytes), hid::interface_number(true) + 1,
           1, 0, 0x80, low((identity.max_power_ma + 1) / 2),
           8, 11, ac_interface, 2, 1, 0, 0x20, 0, // IAD
           9, 4, ac_interface, 0, 1, 1, 1, 0x20, 0,
@@ -77,13 +90,15 @@ Descriptors::Descriptors(Identity identity)
           8, 0x25, 1, 0, 0, 0, 0, 0,
           7, 5, feedback_endpoint, 0x11, 4, 0, 4,
       },
-      full_speed{9, 2, low(full_speed_bytes), high(full_speed_bytes), 1 + 2 * MIZUNAGI_USB_CDC,
+      full_speed{9, 2, low(full_speed_bytes), high(full_speed_bytes), hid::interface_number(false) + 1,
                  1, 0, 0x80, 50, 9, 4, 0, 0, 0, 0xff, 0, 0, 3}
 {
 #if MIZUNAGI_USB_CDC
-    std::ranges::copy(cdc_descriptor(true), high_speed.end() - cdc::descriptor_bytes);
-    std::ranges::copy(cdc_descriptor(false), full_speed.end() - cdc::descriptor_bytes);
+    std::ranges::copy(cdc_descriptor(true), high_speed.end() - hid::descriptor_bytes - cdc::descriptor_bytes);
+    std::ranges::copy(cdc_descriptor(false), full_speed.end() - hid::descriptor_bytes - cdc::descriptor_bytes);
 #endif
+    std::ranges::copy(hid_descriptor(true), high_speed.end() - hid::descriptor_bytes);
+    std::ranges::copy(hid_descriptor(false), full_speed.end() - hid::descriptor_bytes);
     other_high_speed = high_speed;
     other_full_speed = full_speed;
     other_high_speed[1] = 7;
@@ -114,6 +129,7 @@ std::span<const std::uint8_t> Descriptors::string(unsigned index, unsigned langu
         case 1: return vendor;
         case 2: return product;
         case 3: return high_speed_required;
+        case hid::interface_string: return controls;
 #if MIZUNAGI_USB_CDC
         case cdc::interface_string: return console;
 #endif

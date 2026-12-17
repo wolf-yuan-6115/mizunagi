@@ -45,17 +45,32 @@ Send one command per line over UART or USB using Enter. Replies go back to the p
 
 The DAC commands return `DAC off` at idle. For live DAC readings, start high-speed playback first. At full speed, the diagnostics are available and the DAC remains off.
 
+### USB HID controls
+
+**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. Send a two-byte HID Feature report with report ID `0x01` followed by the command byte.
+
+| Feature report bytes | Action |
+| --- | --- |
+| `01 01` | Shut down audio and reboot into Mizunagi. |
+| `01 02` | Shut down audio and enter the RT1011 ROM downloader. |
+
 ## Flash via ROM USB
 
-`just flash` builds the firmware with the current CMake settings. The first run uses Python's `venv` and `pip` to install NXP SPSDK under `build/`, fetches the pinned SDK if needed, and builds and packages the RT1010 RAM flashloader. Later runs reuse the installation and build incrementally.
+Connect one target board and run `just flash`. The flasher asks running Mizunagi firmware to enter the ROM downloader over HID. If the board is already in the ROM downloader or the RAM flashloader, flashing starts at that stage.
 
-On Linux, grant your user USB HID access to both `1fc9:0145` and `15a2:0073`. [NXP Linux USB setup](https://spsdk.readthedocs.io/en/stable/examples/_knowledge_base/installation_guide.html#usb-under-linux)
-
-With the board connected, hold Boot, press and release Reset, and keep Boot held until reset releases.
+`just flash` builds the firmware with the current CMake settings. The first run uses Python's `venv` and `pip` to install NXP SPSDK and HIDAPI under `build/`, fetches the pinned SDK if needed, and builds and packages the RT1010 RAM flashloader. Later runs reuse the installation and build incrementally.
 
 ```sh
 just flash
 ```
+
+On Linux, grant your user access to the running firmware's `hidraw` device and to the NXP devices `1fc9:0145` and `15a2:0073`. For the default bench image, add the following rule to `/etc/udev/rules.d/70-mizunagi.rules`, reload the udev rules, and reconnect the board. Use your configured VID and PID for a custom image. [HIDAPI rules](https://github.com/libusb/hidapi/blob/master/udev/69-hid.rules) · [NXP Linux USB setup](https://spsdk.readthedocs.io/en/stable/examples/_knowledge_base/installation_guide.html#usb-under-linux)
+
+```udev
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTRS{manufacturer}=="Mizunagi", TAG+="uaccess"
+```
+
+For older firmware or manual recovery, hold Boot, press and release Reset, and keep Boot held until reset releases. Then run `just flash`.
 
 After verification, reset the board with Boot released.
 

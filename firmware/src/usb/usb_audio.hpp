@@ -35,6 +35,9 @@ public:
     UsbAudio(Board& board, Volume& volume, uac::Identity identity, std::uint8_t rate_mask);
 
     bool start();
+    void detach_for_reset();
+    bool request_serial_reboot() { return hid_commands_.request_reset(ResetTarget::application); }
+    ResetTarget pending_reset() const { return hid_commands_.pending_reset(); }
     void irq();
     void sample_vbus();
     UsbDisplayState display_state(std::uint32_t now);
@@ -71,6 +74,7 @@ private:
     void arm_feedback();
     void send_volume_notification();
     void apply_vbus(bool valid, bool latched = false);
+    hid::Request hid_request(const usb_setup_struct_t& setup) const;
 
     Board& board_;
     Volume& volume_;
@@ -79,6 +83,7 @@ private:
     const Rate* rate_;
     Feedback feedback_;
     StereoPeak meter_;
+    hid::Commands hid_commands_;
     usb_device_handle handle_{};
     std::uint32_t session_{1};
     std::uint32_t feedback_value_{};

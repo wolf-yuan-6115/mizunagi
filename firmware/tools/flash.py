@@ -1,17 +1,26 @@
-"""Program and verify a Mizunagi XIP image from the RT1010 ROM loader."""
+"""Enter the RT1010 downloader, then program and verify a Mizunagi XIP image."""
 
 import argparse
+from enum import Enum, auto
 from pathlib import Path
 from struct import pack_into
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
 from check_image import FCB_OFFSET, FCB_PAD_COUNT, FCB_READ_LUT, FCB_SIZE, check
 
 
-ROM = ["sdphost", "--usb", "0x1fc9:0x0145"]
-LOADER = ["blhost", "--usb", "0x15a2:0x0073"]
+ROM_ID = (0x1FC9, 0x0145)
+LOADER_ID = (0x15A2, 0x0073)
+ROM = ["sdphost", "--usb", ":".join(f"{value:#06x}" for value in ROM_ID)]
+LOADER = ["blhost", "--usb", ":".join(f"{value:#06x}" for value in LOADER_ID)]
+# Vendor usage and command report defined in src/usb/usb_hid.*.
+MIZUNAGI_USAGE = (0xFF31, 1)
+ENTER_DOWNLOADER = bytes((0x01, 0x02))
+USB_WAIT_SECONDS = 10
+BOOT_RESET = "Hold Boot, press and release Reset, then release Boot after reset."
 LOAD_ADDRESS = "0x20205800"
 FCB_ADDRESS = "0x2000"
 XIP_BASE = "0x60000000"
@@ -26,20 +35,89 @@ def command(tool: list[str], *args: str | Path) -> None:
     subprocess.run([*tool, *args], check=True, timeout=60)
 
 
-def wait_for_flashloader() -> None:
-    deadline = monotonic() + 10
-    while monotonic() < deadline:
+class Mode(Enum):
+    APPLICATION = auto()
+    ROM = auto()
+    FLASHLOADER = auto()
+
+
+def hid_backend():
+    if sys.platform == "linux":
         try:
-            probe = subprocess.run(
-                [*LOADER, "get-property", "1"],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=2, check=False,
-            )
-            if probe.returncode == 0:
-                return
-        except subprocess.TimeoutExpired:
+            import hidraw
+        except ModuleNotFoundError:
+            # A single-backend build of cython-hidapi exports hidraw as hid.
             pass
-        sleep(0.25)
-    raise RuntimeError("The RT1010 RAM flashloader did not answer over USB")
+        else:
+            return hidraw
+    import hid
+    return hid
+
+
+def find_target(hid) -> tuple[Mode, bytes] | None:
+    targets = set()
+    for device in hid.enumerate():
+        if device["bus_type"] != 1:  # HIDAPI USB bus type.
+            continue
+        identity = (device["vendor_id"], device["product_id"])
+        if identity == ROM_ID:
+            targets.add((Mode.ROM, device["path"]))
+        elif identity == LOADER_ID:
+            targets.add((Mode.FLASHLOADER, device["path"]))
+        elif ((device["usage_page"], device["usage"]) == MIZUNAGI_USAGE
+              and device["manufacturer_string"] == "Mizunagi"
+              and device["product_string"] in ("Mizunagi USB Audio", "Mizunagi Controls")):
+            targets.add((Mode.APPLICATION, device["path"]))
+    if len(targets) > 1:
+        raise RuntimeError("More than one Mizunagi or RT1010 flashing device is connected. Connect one target.")
+    return targets.pop() if targets else None
+
+
+def enter_downloader(hid, path: bytes) -> None:
+    device = hid.device()
+    try:
+        device.open_path(path)
+        if device.send_feature_report(ENTER_DOWNLOADER) != len(ENTER_DOWNLOADER):
+            raise OSError("incomplete HID command write")
+    except OSError as error:
+        raise RuntimeError(f"Could not request the Mizunagi ROM downloader over HID ({error}). "
+                           f"Check HID permissions or use Boot and Reset. {BOOT_RESET}") from error
+    finally:
+        device.close()
+
+
+def wait_for_mode(hid, mode: Mode, probe: list[str], failure: str) -> None:
+    deadline = monotonic() + USB_WAIT_SECONDS
+    last_error = ""
+    while (remaining := deadline - monotonic()) > 0:
+        target = find_target(hid)
+        if target and target[0] == mode:
+            try:
+                result = subprocess.run(probe, capture_output=True, text=True, timeout=min(2, remaining), check=False)
+                if result.returncode == 0:
+                    return
+                last_error = (result.stderr or result.stdout).strip()
+            except subprocess.TimeoutExpired:
+                last_error = f"{probe[0]} timed out"
+        sleep(min(0.25, max(0, deadline - monotonic())))
+    raise RuntimeError(f"{failure}\n{last_error}" if last_error else failure)
+
+
+def prepare_target(hid, loader_path: Path) -> None:
+    target = find_target(hid)
+    if target is None:
+        raise RuntimeError(f"No Mizunagi HID interface or RT1010 flashing device found. {BOOT_RESET}")
+    mode, path = target
+    if mode == Mode.APPLICATION:
+        print("Requesting the ROM downloader over Mizunagi HID.", flush=True)
+        enter_downloader(hid, path)
+    if mode != Mode.FLASHLOADER:
+        wait_for_mode(hid, Mode.ROM, [*ROM, "error-status"],
+                      f"The RT1010 ROM downloader did not answer over USB. {BOOT_RESET}")
+        command(ROM, "write-file", LOAD_ADDRESS, loader_path)
+        command(ROM, "jump-address", LOAD_ADDRESS)
+    wait_for_mode(hid, Mode.FLASHLOADER, [*LOADER, "get-property", "1"],
+                  "The RT1010 RAM flashloader did not answer over USB")
 
 
 def configure_flash(path: Path, config: bytes | bytearray) -> None:
@@ -109,9 +187,7 @@ def program(loader_path: Path, image_path: Path) -> None:
         readback = staging / "readback.bin"
         payload.write_bytes(padded)
 
-        command(ROM, "write-file", LOAD_ADDRESS, loader_path)
-        command(ROM, "jump-address", LOAD_ADDRESS)
-        wait_for_flashloader()
+        prepare_target(hid_backend(), loader_path)
         if config[FCB_PAD_COUNT] == 4:
             enable_quad_reads(fcb, config)
         configure_flash(fcb, config)
@@ -130,7 +206,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         program(args.flashloader.resolve(), args.image.resolve())
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+    except (ImportError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"{error}\n")
 
 

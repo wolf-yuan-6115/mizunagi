@@ -101,6 +101,13 @@ bool UsbAudio::start()
     return USB_DeviceRun(handle_) == kStatus_USB_Success;
 }
 
+void UsbAudio::detach_for_reset()
+{
+    NVIC_DisableIRQ(USB_OTG1_IRQn);
+    USB_DeviceStop(handle_);
+    NVIC_ClearPendingIRQ(USB_OTG1_IRQn);
+}
+
 void UsbAudio::irq()
 {
     const auto otg = USB->OTGSC;
@@ -277,13 +284,22 @@ usb_status_t UsbAudio::configure(unsigned config)
         if (high_speed_) {
             USB_DeviceDeinitEndpoint(handle_, uac::status_endpoint);
         }
+        USB_DeviceDeinitEndpoint(handle_, hid::in_endpoint);
     }
     status_pending_ = false;
     volume_changed_.store(false, std::memory_order_relaxed);
+    if (config == 1) {
+        const auto result = init_endpoint(hid::in_endpoint, hid::report_bytes, USB_ENDPOINT_INTERRUPT,
+                                          hid::interval(high_speed_), nullptr);
+        if (result != kStatus_USB_Success) {
+            return result;
+        }
+    }
     if (config == 1 && high_speed_) {
         const auto result = init_endpoint(uac::status_endpoint, uac::status_bytes, USB_ENDPOINT_INTERRUPT, 4,
                                           status_done);
         if (result != kStatus_USB_Success) {
+            USB_DeviceDeinitEndpoint(handle_, hid::in_endpoint);
             return result;
         }
     }
@@ -294,6 +310,7 @@ usb_status_t UsbAudio::configure(unsigned config)
             if (high_speed_) {
                 USB_DeviceDeinitEndpoint(handle_, uac::status_endpoint);
             }
+            USB_DeviceDeinitEndpoint(handle_, hid::in_endpoint);
             return result;
         }
     }
@@ -321,7 +338,7 @@ usb_status_t UsbAudio::set_interface(unsigned interface, unsigned alt)
     if (!configured_ || alt > 1) {
         return kStatus_USB_InvalidRequest;
     }
-    if (interface == uac::ac_interface) {
+    if (interface == uac::ac_interface || interface == hid::interface_number(high_speed_)) {
         return alt == 0 ? kStatus_USB_Success : kStatus_USB_InvalidRequest;
     }
 #if MIZUNAGI_USB_CDC
@@ -366,7 +383,7 @@ bool UsbAudio::get_interface(unsigned interface, std::uint8_t& alt) const
     if (!configured_) {
         return false;
     }
-    if (interface == uac::ac_interface) {
+    if (interface == uac::ac_interface || interface == hid::interface_number(high_speed_)) {
         alt = 0;
         return true;
     }
@@ -387,6 +404,13 @@ std::span<const std::uint8_t> UsbAudio::descriptor(const usb_setup_struct_t& set
 {
     const unsigned type = setup.wValue >> 8;
     const unsigned index = setup.wValue & 0xff;
+    if (setup.bmRequestType == 0x81 && index == 0 && setup.wIndex == hid::interface_number(high_speed_)) {
+        switch (type) {
+        case 0x21: return hid::class_descriptor;
+        case 0x22: return hid::report_descriptor;
+        default: return {};
+        }
+    }
     if (setup.bmRequestType != 0x80) {
         return {};
     }
@@ -404,8 +428,19 @@ std::span<const std::uint8_t> UsbAudio::descriptor(const usb_setup_struct_t& set
     return {};
 }
 
+hid::Request UsbAudio::hid_request(const usb_setup_struct_t& setup) const
+{
+    if (!configured_ || !vbus_ || suspended_ || resetting_ || setup.wIndex != hid::interface_number(high_speed_)) {
+        return hid::Request::invalid;
+    }
+    return hid::request(setup.bmRequestType, setup.bRequest, setup.wValue, setup.wLength);
+}
+
 bool UsbAudio::valid_write(const usb_setup_struct_t& setup) const
 {
+    if (hid_request(setup) == hid::Request::set_command) {
+        return true;
+    }
     if (!configured_ || !high_speed_ || !addressed_to_audio_control(setup, false) ||
         setup.bRequest != request_current) {
         return false;
@@ -422,7 +457,22 @@ bool UsbAudio::valid_write(const usb_setup_struct_t& setup) const
 
 bool UsbAudio::write_control(const usb_setup_struct_t& setup, std::span<const std::uint8_t> data)
 {
-    if (!valid_write(setup) || data.size() != setup.wLength) {
+    if (data.size() != setup.wLength) {
+        return false;
+    }
+    switch (hid_request(setup)) {
+    case hid::Request::set_command:
+        if (!hid_commands_.accept(data)) {
+            return false;
+        }
+        board_.unsafe_stop();
+        return true;
+    case hid::Request::set_idle:
+        return true;
+    default:
+        break;
+    }
+    if (!valid_write(setup)) {
         return false;
     }
     const auto value = uac::decode(data);
@@ -453,6 +503,21 @@ bool UsbAudio::write_control(const usb_setup_struct_t& setup, std::span<const st
 
 std::size_t UsbAudio::read_control(const usb_setup_struct_t& setup, std::span<std::uint8_t, 98> buffer) const
 {
+    switch (hid_request(setup)) {
+    case hid::Request::get_command:
+        buffer[0] = hid::command_report_id;
+        buffer[1] = 0;
+        return hid::report_bytes;
+    case hid::Request::get_input:
+        buffer[0] = hid::input_report_id;
+        buffer[1] = 0;
+        return hid::report_bytes;
+    case hid::Request::get_idle:
+        buffer[0] = 0;
+        return 1;
+    default:
+        break;
+    }
     if (!configured_ || !high_speed_ || !addressed_to_audio_control(setup, true)) {
         return 0;
     }
@@ -666,7 +731,7 @@ extern "C" usb_status_t USB_DeviceConfigureRemoteWakeup(usb_device_handle, std::
 
 extern "C" usb_status_t USB_DeviceConfigureEndpointStatus(usb_device_handle handle, std::uint8_t ep, std::uint8_t state)
 {
-    if (ep == uac::status_endpoint && usb_instance->configuration() == 1) {
+    if ((ep == uac::status_endpoint || ep == hid::in_endpoint) && usb_instance->configuration() == 1) {
         return state ? USB_DeviceStallEndpoint(handle, ep) : USB_DeviceUnstallEndpoint(handle, ep);
     }
 #if MIZUNAGI_USB_CDC

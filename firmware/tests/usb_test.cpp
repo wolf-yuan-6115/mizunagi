@@ -26,9 +26,12 @@ void descriptor_test()
             assert(config.size() == uac::decode(config.subspan(2, 2)));
             assert(config[1] == (other_speed ? 7 : 2));
             const bool audio = high_speed != other_speed;
-            assert(config[4] == (audio ? 2 : 1) + 2 * MIZUNAGI_USB_CDC);
+            assert(config[4] == (audio ? 3 : 2) + 2 * MIZUNAGI_USB_CDC);
             unsigned endpoint_count = 0;
             bool exact_32_bit_slots = false;
+            bool hid_interface = false;
+            bool hid_class_descriptor = false;
+            bool hid_endpoint = false;
 #if MIZUNAGI_USB_CDC
             unsigned cdc_endpoints = 0;
             bool cdc_iad = false;
@@ -47,6 +50,12 @@ void descriptor_test()
                     if (descriptor[2] == uac::feedback_endpoint) {
                         assert(descriptor[3] == 0x11 && descriptor[4] == 4 && descriptor[6] == 4);
                     }
+                    if (descriptor[2] == hid::in_endpoint) {
+                        assert(!hid_endpoint && descriptor[3] == 3);
+                        assert(uac::decode(descriptor.subspan(4, 2)) == hid::report_bytes);
+                        assert(descriptor[6] == (audio ? 7 : 8));
+                        hid_endpoint = true;
+                    }
 #if MIZUNAGI_USB_CDC
                     if (descriptor[2] == cdc::out_endpoint || descriptor[2] == cdc::in_endpoint) {
                         assert(descriptor[3] == 2);
@@ -63,6 +72,16 @@ void descriptor_test()
                 if (length == 6 && descriptor[1] == 0x24 && descriptor[2] == 2) {
                     exact_32_bit_slots = descriptor[3] == 1 && descriptor[4] == 4 && descriptor[5] == 32;
                 }
+                if (descriptor[1] == 4 && descriptor[5] == 3) {
+                    assert(!hid_interface && descriptor[2] == config[4] - 1 && descriptor[3] == 0);
+                    assert(descriptor[4] == 1 && descriptor[8] == hid::interface_string);
+                    hid_interface = true;
+                }
+                if (descriptor[1] == 0x21) {
+                    assert(!hid_class_descriptor && descriptor[6] == 0x22);
+                    assert(uac::decode(descriptor.subspan(7, 2)) == hid::report_descriptor.size());
+                    hid_class_descriptor = true;
+                }
 #if MIZUNAGI_USB_CDC
                 if (descriptor[1] == 11 && descriptor[2] == cdc::control_interface(audio)) {
                     cdc_iad = descriptor[3] == 2 && descriptor[4] == 2 && descriptor[5] == 2;
@@ -74,7 +93,8 @@ void descriptor_test()
 #endif
                 offset += length;
             }
-            assert(endpoint_count == (audio ? 3u : 0u) + 3 * MIZUNAGI_USB_CDC && exact_32_bit_slots == audio);
+            assert(endpoint_count == (audio ? 4u : 1u) + 3 * MIZUNAGI_USB_CDC && exact_32_bit_slots == audio);
+            assert(hid_interface && hid_class_descriptor && hid_endpoint);
 #if MIZUNAGI_USB_CDC
             assert(cdc_endpoints == 3 && cdc_iad && cdc_union);
 #endif
@@ -82,6 +102,7 @@ void descriptor_test()
     }
     assert(uac::Descriptors::string(1, 0x409).size() == 18);
     assert(uac::Descriptors::string(1, 0x411).empty());
+    assert(!uac::Descriptors::string(hid::interface_string, 0x409).empty());
 
     std::array<std::uint8_t, 98> range{};
     assert(uac::clock_range(0xff, range) == 98);
@@ -94,6 +115,44 @@ void descriptor_test()
     }
     assert(uac::clock_range(0x80, range) == 14);
     assert(uac::decode(std::span{range}.subspan(2, 4)) == 384000);
+}
+
+void hid_command_test()
+{
+    using hid::Request;
+    assert(hid::request(0x21, 0x09, 0x0301, 2) == Request::set_command);
+    assert(hid::request(0x21, 0x09, 0x0301, 1) == Request::invalid);
+    assert(hid::request(0x21, 0x09, 0x0301, 3) == Request::invalid);
+    assert(hid::request(0x21, 0x09, 0x0302, 2) == Request::invalid);
+    assert(hid::request(0x21, 0x09, 0x0201, 2) == Request::invalid);
+    assert(hid::request(0xa1, 0x09, 0x0301, 2) == Request::invalid);
+    assert(hid::request(0xa1, 0x01, 0x0301, 2) == Request::get_command);
+    assert(hid::request(0xa1, 0x01, 0x0102, 2) == Request::get_input);
+    assert(hid::request(0x21, 0x0a, 0x0000, 0) == Request::set_idle);
+    assert(hid::request(0x21, 0x0a, 0x0100, 0) == Request::invalid);
+    assert(hid::request(0xa1, 0x02, 0x0002, 1) == Request::get_idle);
+
+    constexpr std::array<std::uint8_t, 2> reboot{1, 1};
+    constexpr std::array<std::uint8_t, 2> downloader{1, 2};
+    hid::Commands commands;
+    assert(!commands.accept(std::array<std::uint8_t, 2>{1, 3}));
+    assert(!commands.accept(std::array<std::uint8_t, 2>{2, 1}));
+    assert(!commands.accept(std::span{reboot}.first(1)));
+    assert(!commands.accept(std::array<std::uint8_t, 3>{1, 1, 0}));
+    assert(commands.pending_reset() == ResetTarget::none);
+    assert(commands.accept(reboot));
+    assert(!commands.accept(downloader));
+    assert(commands.pending_reset() == ResetTarget::application);
+
+    hid::Commands bootloader_command;
+    assert(bootloader_command.accept(downloader));
+    assert(!bootloader_command.request_reset(ResetTarget::application));
+    assert(bootloader_command.pending_reset() == ResetTarget::rom_downloader);
+
+    hid::Commands serial_reboot;
+    assert(serial_reboot.request_reset(ResetTarget::application));
+    assert(!serial_reboot.accept(downloader));
+    assert(serial_reboot.pending_reset() == ResetTarget::application);
 }
 
 #if MIZUNAGI_USB_CDC
@@ -217,6 +276,7 @@ void vbus_dip_test()
 void test_usb()
 {
     descriptor_test();
+    hid_command_test();
 #if MIZUNAGI_USB_CDC
     cdc_request_test();
 #endif

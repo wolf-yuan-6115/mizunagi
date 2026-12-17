@@ -4,6 +4,8 @@
 #include "log.hpp"
 #include "usb/usb_audio.hpp"
 
+#include <optional>
+
 namespace mizunagi {
 
 class Console {
@@ -26,7 +28,8 @@ private:
     void start_temperature(Terminal& terminal, std::uint32_t now);
     void service_temperature(std::uint32_t now);
     void cancel_operation();
-    void service_reboot(std::uint32_t now);
+    void begin_reset(ResetTarget target, std::uint32_t now);
+    void service_reset(std::uint32_t now);
 
     Board& board_;
     UsbAudio& usb_;
@@ -48,7 +51,9 @@ private:
     std::uint32_t temperature_calibration_{};
     std::uint32_t temperature_started_{};
     Terminal* reboot_port_{};
-    std::uint32_t reboot_requested_at_{};
+    ResetTarget reset_target_{ResetTarget::none};
+    std::uint32_t reset_requested_at_{};
+    std::optional<std::uint32_t> usb_detached_at_;
 };
 
 } // namespace mizunagi

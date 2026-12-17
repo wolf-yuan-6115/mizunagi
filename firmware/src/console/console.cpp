@@ -13,6 +13,8 @@ constexpr std::uint8_t chip_status = 0x40;
 constexpr std::uint8_t dpll_lsb = 0x42;
 constexpr unsigned dpll_bytes = 4;
 constexpr std::uint32_t dac_mclk = 80000000;
+constexpr std::uint32_t reply_timeout_ms = 100;
+constexpr std::uint32_t usb_detach_ms = 100;
 constexpr auto dump_registers = std::to_array<std::uint8_t>({
     0x00, 0x01, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
     0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E,
@@ -62,6 +64,13 @@ void Console::service_input(Terminal& terminal, std::uint32_t now, auto read)
 
 void Console::service(std::uint32_t now)
 {
+    if (reset_target_ == ResetTarget::none) {
+        if (const auto target = usb_.pending_reset(); target != ResetTarget::none) {
+            begin_reset(target, now);
+            logging::write(logging::Level::info, "hid", "%s requested",
+                           target == ResetTarget::rom_downloader ? "ROM downloader" : "Reboot");
+        }
+    }
 #if MIZUNAGI_USB_CDC
     auto& cdc = UsbAudio::cdc();
     const auto session = cdc.session();
@@ -79,8 +88,8 @@ void Console::service(std::uint32_t now)
     if (uart_.pending_reply.size && uart::write(uart_.pending_reply.text())) {
         uart_.pending_reply.size = 0;
     }
-    if (reboot_port_) {
-        service_reboot(now);
+    if (reset_target_ != ResetTarget::none) {
+        service_reset(now);
         return;
     }
     if (operation_port_ && !operation_port_->pending_reply.size) {
@@ -149,14 +158,16 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
         respond(terminal, "Log level info");
         break;
     case Command::reboot:
+        if (!usb_.request_serial_reboot()) {
+            respond(terminal, "Reset already requested");
+            break;
+        }
         respond(terminal, "Rebooting");
-        cancel_operation();
         reboot_port_ = &terminal;
 #if MIZUNAGI_USB_CDC
         reboot_cdc_session_ = cdc_session_;
 #endif
-        reboot_requested_at_ = now;
-        playback_.request_shutdown();
+        begin_reset(ResetTarget::application, now);
         logging::write(logging::Level::info, &terminal == &uart_ ? "uart" : "usb", "Reboot requested");
         break;
     case Command::invalid:
@@ -314,9 +325,28 @@ void Console::cancel_operation()
     operation_port_ = nullptr;
 }
 
-void Console::service_reboot(std::uint32_t now)
+void Console::begin_reset(ResetTarget target, std::uint32_t now)
+{
+    cancel_operation();
+    reset_target_ = target;
+    reset_requested_at_ = now;
+    playback_.request_shutdown();
+}
+
+void Console::service_reset(std::uint32_t now)
 {
     if (!playback_.shutdown_complete()) {
+        return;
+    }
+    if (!reboot_port_) {
+        // Let EP0 finish the HID report's status stage, then give the host time to see USB detach.
+        if (!usb_detached_at_ && now - reset_requested_at_ >= reply_timeout_ms) {
+            usb_.detach_for_reset();
+            usb_detached_at_ = now;
+        }
+        if (usb_detached_at_ && now - *usb_detached_at_ >= usb_detach_ms) {
+            reset(reset_target_);
+        }
         return;
     }
     bool reply_sent = !reboot_port_->pending_reply.size && uart::idle();
@@ -325,8 +355,8 @@ void Console::service_reboot(std::uint32_t now)
         reply_sent = reply_sent && UsbAudio::cdc().replies_idle(reboot_cdc_session_);
     }
 #endif
-    if (reply_sent || now - reboot_requested_at_ >= 100) {
-        NVIC_SystemReset();
+    if (reply_sent || now - reset_requested_at_ >= reply_timeout_ms) {
+        reset(reset_target_);
     }
 }
 

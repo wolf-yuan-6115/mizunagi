@@ -4,6 +4,7 @@ firmware_image := "build/firmware/mizunagi.bin"
 loader_build := "build/rt1010-flashloader"
 arm_toolchain := ".deps/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
 spsdk_version := "3.12.0"
+hidapi_version := "0.15.0"
 
 default:
     @just --list
@@ -39,12 +40,14 @@ test:
     cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Debug
     cmake --build build/host
     ctest --test-dir build/host --output-on-failure
+    python3 -B -m unittest discover -s tools -p test_flash.py
 
 flash flashloader="" image=firmware_image:
     #!/usr/bin/env bash
     set -euo pipefail
     flashloader={{quote(flashloader)}}
     image={{quote(image)}}
+    flash_python="$PWD/{{loader_build}}/spsdk/bin/python"
     if [[ -z "$flashloader" ]]; then
         sdk=.deps/sdk/mcuxsdk
         if [[ -e .deps/sdk/.bootstrap-pending || ! -f .deps/sdk/.west/config || \
@@ -60,21 +63,42 @@ flash flashloader="" image=firmware_image:
         just prepare-flashloader
         flashloader={{quote(loader_build + "/ivt_flashloader.bin")}}
         export PATH="$PWD/{{loader_build}}/spsdk/bin:$PATH"
+    else
+        just prepare-flash-tools hid-only
     fi
-    python3 -B tools/flash.py "$flashloader" "$image"
+    "$flash_python" -B tools/flash.py "$flashloader" "$image"
 
 [private]
-prepare-flashloader:
+prepare-flash-tools profile="spsdk":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    env_dir="$PWD/{{loader_build}}/spsdk"
+    bin="$env_dir/bin"
+    if [[ ! -x "$bin/python" ]]; then
+        python3 -m venv "$env_dir"
+    fi
+    installed_version() {
+        "$bin/python" -c 'from importlib.metadata import version; import sys; print(version(sys.argv[1]))' "$1" 2>/dev/null
+    }
+    packages=()
+    if [[ {{quote(profile)}} == spsdk ]] &&
+       [[ ! -x "$bin/nxpimage" || ! -x "$bin/sdphost" || ! -x "$bin/blhost" || \
+          "$(installed_version spsdk)" != "{{spsdk_version}}" ]]; then
+        packages+=("spsdk=={{spsdk_version}}")
+    fi
+    if [[ "$(installed_version hidapi)" != "{{hidapi_version}}" ]]; then
+        packages+=("hidapi=={{hidapi_version}}")
+    fi
+    if (( ${#packages[@]} )); then
+        "$bin/python" -m pip --disable-pip-version-check install "${packages[@]}"
+    fi
+
+[private]
+prepare-flashloader: prepare-flash-tools
     #!/usr/bin/env bash
     set -euo pipefail
     build="$PWD/{{loader_build}}"
     spsdk="$build/spsdk/bin"
-    if [[ ! -x "$spsdk/nxpimage" || ! -x "$spsdk/sdphost" || ! -x "$spsdk/blhost" || \
-          "$("$spsdk/python" -c 'from importlib.metadata import version; print(version("spsdk"))' 2>/dev/null)" != "{{spsdk_version}}" ]]; then
-        python3 -m venv "$build/spsdk"
-        "$spsdk/python" -m pip --disable-pip-version-check install "spsdk=={{spsdk_version}}"
-    fi
-
     toolchain="${ARM_GNU_ROOT:-$PWD/{{arm_toolchain}}}"
     if [[ -z "${ARM_GNU_ROOT:-}" && ! -x "$toolchain/bin/arm-none-eabi-g++" ]]; then
         compiler="$(command -v arm-none-eabi-gcc)"

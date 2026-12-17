@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/audio.hpp"
+#include "usb_hid.hpp"
 #if MIZUNAGI_USB_CDC
 #include "cdc_acm.hpp"
 #endif
@@ -20,8 +21,8 @@ inline constexpr unsigned cdc_descriptor_bytes = cdc::descriptor_bytes;
 #else
 inline constexpr unsigned cdc_descriptor_bytes = 0;
 #endif
-inline constexpr unsigned high_speed_bytes = 159 + cdc_descriptor_bytes;
-inline constexpr unsigned full_speed_bytes = 18 + cdc_descriptor_bytes;
+inline constexpr unsigned high_speed_bytes = 159 + cdc_descriptor_bytes + hid::descriptor_bytes;
+inline constexpr unsigned full_speed_bytes = 18 + cdc_descriptor_bytes + hid::descriptor_bytes;
 
 struct Identity {
     std::uint16_t vid;

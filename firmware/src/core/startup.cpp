@@ -1,3 +1,5 @@
+#include "reset.hpp"
+
 #include "fsl_clock.h"
 #include "fsl_iomuxc.h"
 
@@ -21,6 +23,24 @@ constexpr std::uint32_t inputs = (1u << 21) | (1u << 18) | (1u << 17) | (1u << 1
     (1u << 8) | 1u;
 
 } // namespace
+
+[[noreturn]] void mizunagi::reset(ResetTarget target)
+{
+    if (target == ResetTarget::rom_downloader) {
+        // RT1010 Reference Manual, section 9.10.2. The ROM records the request and resets.
+        struct BootloaderApi {
+            std::uint32_t version;
+            const char* copyright;
+            void (*run_bootloader)(void*);
+        };
+        constexpr std::uintptr_t rom_api_root = 0x0020001c;
+        const auto* api = *reinterpret_cast<const BootloaderApi* const*>(rom_api_root);
+        std::uint32_t serial_downloader = 0xeb100000;
+        __disable_irq();
+        api->run_bootloader(&serial_downloader);
+    }
+    NVIC_SystemReset();
+}
 
 // Called by NXP SystemInit before the C/C++ runtime has initialized RAM.
 extern "C" void SystemInitHook()
