@@ -1,5 +1,5 @@
 #include "usb_audio.hpp"
-#include "controls.hpp"
+#include "controls/controls.hpp"
 #include "usb_vbus.hpp"
 
 #include "fsl_clock.h"

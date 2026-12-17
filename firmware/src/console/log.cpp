@@ -1,6 +1,6 @@
 #include "log.hpp"
 
-#include "board.hpp"
+#include "board/board.hpp"
 #include "uart.hpp"
 
 #include <algorithm>

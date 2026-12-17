@@ -1,6 +1,6 @@
 #pragma once
 
-#include "audio.hpp"
+#include "audio/audio.hpp"
 #if MIZUNAGI_USB_CDC
 #include "cdc_acm.hpp"
 #endif

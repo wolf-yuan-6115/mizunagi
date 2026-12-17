@@ -1,11 +1,11 @@
 #include "suites.hpp"
 
-#include "audio.hpp"
-#include "byte_queue.hpp"
-#include "console_line.hpp"
-#include "descriptors.hpp"
-#include "uart_rx.hpp"
-#include "usb_vbus.hpp"
+#include "audio/audio.hpp"
+#include "common/byte_queue.hpp"
+#include "console/console_line.hpp"
+#include "usb/descriptors.hpp"
+#include "console/uart_rx.hpp"
+#include "usb/usb_vbus.hpp"
 
 #include <array>
 #include <cassert>

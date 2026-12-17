@@ -15,10 +15,10 @@ if(NOT CMAKE_CROSSCOMPILING)
         tests/leds_test.cpp
         tests/usb_test.cpp
         tests/playback_test.cpp
-        src/audio.cpp
-        src/controls.cpp
-        src/descriptors.cpp
-        src/playback.cpp
+        src/audio/audio.cpp
+        src/controls/controls.cpp
+        src/usb/descriptors.cpp
+        src/audio/playback.cpp
     )
     target_include_directories(mizunagi_tests PRIVATE src)
     target_compile_definitions(mizunagi_tests PRIVATE MIZUNAGI_USB_CDC=$<BOOL:${MIZUNAGI_USB_CDC}>)
@@ -46,19 +46,19 @@ set(chapter9 "${sdk}/examples/usb_examples/usb_device_audio_speaker_lite/bm")
 set(osa "${sdk}/components/osa")
 
 add_executable(mizunagi.elf
-    src/main.cpp
-    src/audio.cpp
-    src/board.cpp
-    src/console.cpp
-    src/controls.cpp
-    src/led.cpp
-    src/log.cpp
-    src/uart.cpp
-    src/descriptors.cpp
-    src/usb_audio.cpp
-    src/playback.cpp
-    src/startup.cpp
-    src/flash_config.c
+    src/core/main.cpp
+    src/audio/audio.cpp
+    src/board/board.cpp
+    src/console/console.cpp
+    src/controls/controls.cpp
+    src/controls/led.cpp
+    src/console/log.cpp
+    src/console/uart.cpp
+    src/usb/descriptors.cpp
+    src/usb/usb_audio.cpp
+    src/audio/playback.cpp
+    src/core/startup.cpp
+    src/core/flash_config.c
     "${chip}/gcc/startup_MIMXRT1011.S"
     "${chip}/system_MIMXRT1011.c"
     "${chip}/drivers/fsl_clock.c"
@@ -80,9 +80,9 @@ add_executable(mizunagi.elf
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
 if(MIZUNAGI_USB_CDC)
-    target_sources(mizunagi.elf PRIVATE src/usb_cdc.cpp)
+    target_sources(mizunagi.elf PRIVATE src/usb/usb_cdc.cpp)
 endif()
-target_include_directories(mizunagi.elf PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(mizunagi.elf PRIVATE src src/usb "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(mizunagi.elf SYSTEM PRIVATE
     "${chip}" "${chip}/drivers" "${rt}/periph"
     "${drivers}/common" "${sdk}/arch/arm/CMSIS/Core/Include"

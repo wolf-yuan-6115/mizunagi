@@ -1,11 +1,11 @@
-#include "board.hpp"
-#include "console.hpp"
-#include "controls.hpp"
-#include "led.hpp"
-#include "log.hpp"
+#include "board/board.hpp"
+#include "console/console.hpp"
+#include "controls/controls.hpp"
+#include "controls/led.hpp"
+#include "console/log.hpp"
 #include "settings.hpp"
-#include "uart.hpp"
-#include "usb_audio.hpp"
+#include "console/uart.hpp"
+#include "usb/usb_audio.hpp"
 
 #include "fsl_device_registers.h"
 

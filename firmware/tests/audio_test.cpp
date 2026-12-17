@@ -1,7 +1,7 @@
 #include "suites.hpp"
 
-#include "audio.hpp"
-#include "controls.hpp"
+#include "audio/audio.hpp"
+#include "controls/controls.hpp"
 
 #include <array>
 #include <cassert>

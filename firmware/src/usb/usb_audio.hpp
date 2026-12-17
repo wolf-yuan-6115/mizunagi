@@ -1,6 +1,6 @@
 #pragma once
 
-#include "board.hpp"
+#include "board/board.hpp"
 #include "descriptors.hpp"
 #include "usb_device_config.h"
 #include "usb.h"

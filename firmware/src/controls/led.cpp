@@ -1,6 +1,6 @@
 #include "led.hpp"
 
-#include "board.hpp"
+#include "board/board.hpp"
 #include "fsl_dmamux.h"
 #include "fsl_edma.h"
 #include "fsl_pit.h"

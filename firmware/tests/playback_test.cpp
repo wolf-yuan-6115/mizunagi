@@ -1,7 +1,7 @@
 #include "suites.hpp"
 
-#include "audio.hpp"
-#include "playback.hpp"
+#include "audio/audio.hpp"
+#include "audio/playback.hpp"
 
 #include <cassert>
 #include <cstdint>

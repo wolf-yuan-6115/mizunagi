@@ -50,4 +50,4 @@ if(MIZUNAGI_RELEASE AND (NOT MIZUNAGI_BOARD_QUALIFIED OR NOT MIZUNAGI_AMP_ENABLE
     message(FATAL_ERROR "Distribution requires an authorized VID/PID, measured board settings and all eight rates qualified.")
 endif()
 
-configure_file(src/settings.hpp.in generated/settings.hpp @ONLY)
+configure_file(src/core/settings.hpp.in generated/settings.hpp @ONLY)

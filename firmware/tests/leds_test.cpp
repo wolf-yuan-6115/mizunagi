@@ -1,6 +1,6 @@
 #include "suites.hpp"
 
-#include "controls.hpp"
+#include "controls/controls.hpp"
 
 #include <algorithm>
 #include <array>

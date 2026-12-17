@@ -1,6 +1,6 @@
 #include "usb_cdc.hpp"
 
-#include "board.hpp"
+#include "board/board.hpp"
 #include "usb_device_dci.h"
 
 #include <algorithm>

@@ -2,7 +2,7 @@
 
 #include "console_line.hpp"
 #include "log.hpp"
-#include "usb_audio.hpp"
+#include "usb/usb_audio.hpp"
 
 namespace mizunagi {
 

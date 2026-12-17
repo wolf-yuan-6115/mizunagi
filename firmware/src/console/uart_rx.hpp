@@ -1,6 +1,6 @@
 #pragma once
 
-#include "byte_queue.hpp"
+#include "common/byte_queue.hpp"
 
 namespace mizunagi {
 

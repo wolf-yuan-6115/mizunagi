@@ -1,7 +1,7 @@
 #pragma once
 
-#include "controls.hpp"
-#include "playback.hpp"
+#include "controls/controls.hpp"
+#include "audio/playback.hpp"
 
 #include <optional>
 
