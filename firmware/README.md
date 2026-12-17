@@ -18,6 +18,8 @@ just build
 
 The firmware image is `build/firmware/mizunagi.bin`. The ELF and map file are in the same directory.
 
+`just build` reports flash and RAM usage on every successful run. Flash usage is the binary image size, including boot headers and padding. RAM usage reflects link-time allocation across all three FlexRAM regions, including the reserved 8 KiB stack in DTCM and DMA buffers in OCRAM. The firmware currently leaves ITCM unused. Each region has its own capacity limit.
+
 Every build streams firmware logs from LPUART1 TX on TP6 and accepts diagnostic commands on RX at TP7. Connect a 3.3 V UART adapter's RX to TP6, TX to TP7, and ground to TP2. Open the terminal at 115200 baud, 8N1, with flow control disabled. The boot message and USB startup failures are available before USB enumeration.
 
 Log lines show seconds since boot with millisecond precision, followed by the subsystem and severity. For example, `[    0.004] boot: [info] Mizunagi boot, headphone amp disabled`.

@@ -110,12 +110,19 @@ target_link_options(mizunagi.elf PRIVATE
     "-T${linker}" "-Wl,--gc-sections,-Map=${CMAKE_CURRENT_BINARY_DIR}/mizunagi.map"
 )
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(firmware_image "${CMAKE_CURRENT_BINARY_DIR}/mizunagi.bin")
 add_custom_command(TARGET mizunagi.elf POST_BUILD
-    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/mizunagi.bin"
+    BYPRODUCTS "${firmware_image}"
     COMMAND "${CMAKE_OBJCOPY}" -O binary --gap-fill=0xff
-            "$<TARGET_FILE:mizunagi.elf>" "${CMAKE_CURRENT_BINARY_DIR}/mizunagi.bin"
+            "$<TARGET_FILE:mizunagi.elf>" "${firmware_image}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_image.py"
-            "${CMAKE_CURRENT_BINARY_DIR}/mizunagi.bin"
-    COMMAND "${CMAKE_SIZE}" "$<TARGET_FILE:mizunagi.elf>"
+            "${firmware_image}"
+    VERBATIM
+)
+add_custom_target(firmware_memory_usage ALL
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/report_memory.py"
+            "${CMAKE_NM}" "$<TARGET_FILE:mizunagi.elf>" "${firmware_image}"
+    DEPENDS mizunagi.elf "${firmware_image}"
+    COMMENT "Reporting firmware memory usage"
     VERBATIM
 )

@@ -1,4 +1,4 @@
-/* RT1010 XIP and default 32 KiB DTCM / 64 KiB OCRAM FlexRAM partition. */
+/* RT1010 XIP and default 32 KiB ITCM / 32 KiB DTCM / 64 KiB OCRAM FlexRAM partition. */
 ENTRY(Reset_Handler)
 
 MEMORY
@@ -6,6 +6,7 @@ MEMORY
     flash (rx)   : ORIGIN = 0x60000000, LENGTH = 2M
     dtcm (rw)    : ORIGIN = 0x20000000, LENGTH = 32K
     ocram (rw)   : ORIGIN = 0x20200000, LENGTH = 64K
+    itcm (rx)    : ORIGIN = 0x00000000, LENGTH = 32K
 }
 
 SECTIONS
@@ -82,10 +83,22 @@ SECTIONS
         __bss_end__ = .;
     } > dtcm
 
+    /* Placing sections in ITCM requires startup support. Keep this marker last in ITCM. */
+    .itcm_end (NOLOAD) :
+    {
+        __memory_itcm_used = ABSOLUTE(. - ORIGIN(itcm));
+    } > itcm
 
     __StackTop = ORIGIN(dtcm) + LENGTH(dtcm);
     __StackLimit = __StackTop - 8K;
     ASSERT(__bss_end__ <= __StackLimit, "DTCM overflows into the 8 KiB stack")
     ASSERT(SIZEOF(.flash_config) == 512, "Missing or invalid FlexSPI configuration block")
     ASSERT(SIZEOF(.ivt) == 48, "Missing or invalid IVT and Boot Data")
+
+    __memory_flash_capacity = LENGTH(flash);
+    __memory_itcm_capacity = LENGTH(itcm);
+    __memory_dtcm_capacity = LENGTH(dtcm);
+    __memory_dtcm_used = ABSOLUTE(__bss_end__ - ORIGIN(dtcm) + (__StackTop - __StackLimit));
+    __memory_ocram_capacity = LENGTH(ocram);
+    __memory_ocram_used = ABSOLUTE(__dma_end__ - ORIGIN(ocram));
 }

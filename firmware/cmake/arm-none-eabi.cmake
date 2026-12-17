@@ -12,7 +12,6 @@ set(CMAKE_C_COMPILER "${arm_prefix}gcc")
 set(CMAKE_CXX_COMPILER "${arm_prefix}g++")
 set(CMAKE_ASM_COMPILER "${arm_prefix}gcc")
 set(CMAKE_OBJCOPY "${arm_prefix}objcopy")
-set(CMAKE_SIZE "${arm_prefix}size")
 
 set(cpu "-mcpu=cortex-m7 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard")
 set(CMAKE_C_FLAGS_INIT "${cpu}")
