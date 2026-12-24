@@ -65,6 +65,7 @@ flash flashloader="" image=firmware_image:
         export PATH="$PWD/{{loader_build}}/spsdk/bin:$PATH"
     else
         just prepare-flash-tools hid-only
+        export PATH="$PATH:$PWD/{{loader_build}}/spsdk/bin"
     fi
     "$flash_python" -B tools/flash.py "$flashloader" "$image"
 
