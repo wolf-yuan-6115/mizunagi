@@ -94,6 +94,20 @@ class FlashTest(unittest.TestCase):
         self.assertEqual(self.events[0], (*flash.LOADER, "get-property", "1"))
         self.assertIn((*flash.LOADER, "flash-erase-region"), self.events)
         self.assertFalse(any(event[0] == "sdphost" for event in self.events))
+        self.assertEqual(self.events[-2:], [(*flash.LOADER, "read-memory"), (*flash.LOADER, "reset")])
+
+    def test_readback_mismatch_skips_reset(self):
+        self.present([self.loader])
+
+        def corrupt_readback(tool, operation, *args):
+            self.command(tool, operation, *args)
+            if operation == "read-memory":
+                args[2].write_bytes(b"corrupt")
+
+        flash.command.side_effect = corrupt_readback
+        with self.assertRaisesRegex(RuntimeError, "Flash readback differs"):
+            self.program()
+        self.assertNotIn((*flash.LOADER, "reset"), self.events)
 
     def test_permission_failure_leaves_flash_untouched(self):
         self.present([self.app])

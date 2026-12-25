@@ -74,7 +74,7 @@ KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct
 
 For older firmware or manual recovery, hold Boot, press and release Reset, and keep Boot held until reset releases. Then run `just flash`.
 
-After verification, reset the board with Boot released.
+Release Boot before flashing. Once the readback matches the image, the script requests a reset through the RAM flashloader so the board boots from flash.
 
 To use your own RT1010 flashloader and SPSDK tools on `PATH`, run `just flash /path/to/ivt_flashloader.bin`. Pass a firmware image as the second argument to flash that file.
 

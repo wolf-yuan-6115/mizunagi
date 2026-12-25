@@ -1,4 +1,4 @@
-"""Enter the RT1010 downloader, then program and verify a Mizunagi XIP image."""
+"""Program and verify a Mizunagi XIP image, then reset the RT1010."""
 
 import argparse
 from enum import Enum, auto
@@ -196,7 +196,8 @@ def program(loader_path: Path, image_path: Path) -> None:
         command(LOADER, "read-memory", XIP_BASE, hex(erase_size), readback)
         if readback.read_bytes() != padded:
             raise RuntimeError("Flash readback differs from the image")
-    print(f"Verified {erase_size} bytes at {XIP_BASE}. Reset in normal boot mode.")
+    print(f"Verified {erase_size} bytes at {XIP_BASE}. Requesting reset.", flush=True)
+    command(LOADER, "reset")
 
 
 def main() -> None:
