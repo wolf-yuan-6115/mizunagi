@@ -12,15 +12,14 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 
 Each firmware link checks the binary's FlexSPI Configuration Block (FCB), IVT, and reset vectors. CMake options go after `just build`. Use `just build --fresh` when switching compilers or to restore the private bench defaults.
 
-With a fresh CMake cache, `just build` produces a private bench image with all eight rates enabled, the amp off, and a 500 mA bus-powered descriptor. The DAC starts at −60 dB or the current volume if it is quieter. The configured volume limit applies throughout startup. [Shared private test VID/PID](https://pid.codes/1209/0001/)
+With a fresh CMake cache, `just build` produces a private bench image with all eight rates enabled, headphone output enabled, and a 500 mA bus-powered descriptor. The DAC starts at −60 dB or the current volume if it is quieter. The configured volume limit applies throughout startup. [Shared private test VID/PID](https://pid.codes/1209/0001/)
 
 | CMake option | Purpose |
 | --- | --- |
 | `MIZUNAGI_FLASH_QUAD` | Use quad-output reads on the GD25Q16CEIGR at 30 MHz by default. Set `OFF` for single-lane board bring-up or recovery. |
 | `MIZUNAGI_RATE_MASK` | Hex bit mask in ascending sample-rate order, starting with 44.1 kHz at bit 0. Default `0xff`. Use `0x02` for 48 kHz-only bring-up. |
 | `MIZUNAGI_USB_VID` and `MIZUNAGI_USB_PID` | Authorized four-digit hexadecimal USB IDs with a `0x` prefix. |
-| `MIZUNAGI_AMP_ENABLED` | Enable headphone output with a measured jack polarity and `MIZUNAGI_VBUS_RECOVERY_QUALIFIED=ON`. Defaults to `OFF`. |
-| `MIZUNAGI_VBUS_RECOVERY_QUALIFIED` | Set to `ON` after the assembled board passes the VBUS and amp recovery checks in the [qualification checklist](#hardware-qualification-pending). |
+| `MIZUNAGI_AMP_ENABLED` | Enable headphone output during playback. Defaults to `ON`. Set `OFF` for initial board checks until jack polarity is confirmed. |
 | `MIZUNAGI_JACK_INSERTED` | Defaults to `HIGH`, measured on the first assembled board. Set `LOW` for a jack that closes on insertion. Confirm polarity on each board before enabling the amp. |
 | `MIZUNAGI_MAX_VOLUME_CODE` | Minimum DAC attenuation code. The bench default `0` allows 0 dB. Set `120` for a −60 dB ceiling. |
 | `MIZUNAGI_USB_POWER_MA` | Measured maximum configured VBUS current in mA, rounded up in the descriptor. |
@@ -38,7 +37,7 @@ Pin numbers refer to the MCU package. GPIO entries use ALT5 and GPIO1 with defau
 
 | Signal | MCU pad (pin) | GPIO1 bit or mux | Firmware behavior |
 | --- | --- | --- | --- |
-| `HP_AMP_REQ` | GPIO_AD_06 (52) | 20 | Output, start low. High requests amp enable after hardware qualification. Low disables the amp. |
+| `HP_AMP_REQ` | GPIO_AD_06 (52) | 20 | Output, start low. High requests amp enable after playback qualification. Low disables the amp. |
 | `HP_DET` | GPIO_AD_07 (51) | 21 | Input with external pull-up. Confirm the inserted level on the assembled board before enabling playback. |
 | `8V_EN` | GPIO_AD_00 (60) | 14 | Output, start low. High powers both analog rails. |
 | `DAC_AVDD_EN` | GPIO_11 (1) | 11 | Output, start low. High powers DAC AVCC and the 80 MHz oscillator. |

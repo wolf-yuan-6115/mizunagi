@@ -2,7 +2,9 @@
 
 Mizunagi is a USB Audio Class 2 stereo headphone DAC. The private bench build advertises 32-bit stereo PCM at 44.1, 48, 88.2, 96, 176.4, 192, 352.8, and 384 kHz over high-speed USB. At full speed the device enumerates in an idle configuration.
 
-The default build keeps the headphone amp off. Hardware qualification is pending.
+The default bench build enables the headphone amp during playback with a confirmed plug, valid USB power and stable DAC lock. Hardware qualification, including VBUS recovery, is pending. Use `just build -DMIZUNAGI_AMP_ENABLED=OFF` for amp-off checks.
+
+An existing CMake cache retains the previous amp setting. Use `just build -DMIZUNAGI_AMP_ENABLED=ON` to enable headphone output in that build.
 
 The default bench image exposes the full DAC range up to 0 dB. Playback starts at −60 dB or the current volume if quieter, then ramps to the selected level. Set `MIZUNAGI_MAX_VOLUME_CODE` to limit the maximum level.
 
@@ -26,7 +28,7 @@ The firmware image is `build/firmware/mizunagi.bin`. The ELF and map file are in
 
 Every build streams firmware logs from LPUART1 TX on TP6 and accepts diagnostic commands on RX at TP7. Connect a 3.3 V UART adapter's RX to TP6, TX to TP7, and ground to TP2. Open the terminal at 115200 baud, 8N1, with flow control disabled. The boot message and USB startup failures are available before USB enumeration.
 
-Log lines show seconds since boot with millisecond precision, followed by the subsystem and severity. For example, `[    0.004] boot: [info] Mizunagi boot, headphone amp disabled`.
+Log lines show seconds since boot with millisecond precision, followed by the subsystem and severity. For example, `[    0.004] boot: [info] Mizunagi boot, headphone amp enabled`.
 
 Use `just build -DMIZUNAGI_USB_CDC=ON` to add the **Mizunagi Diagnostics** USB serial port. Open the port with DTR asserted to receive live log messages. Use `-DMIZUNAGI_USB_CDC=OFF` to return to the default USB configuration.
 
