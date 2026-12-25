@@ -6,6 +6,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <utility>
 
 namespace mizunagi::tests {
 namespace {
@@ -81,118 +82,128 @@ void volume_display_test()
 {
     constexpr Rgb green{0, 51, 0}, red{51, 0, 0}, off{};
     constexpr Rgb pink{51, 22, 32}, mint{21, 51, 34};
-    LedDisplay display(55);
-    assert(display.update(0, DisplayLink::off, none, 119, false, 0) == LedFrame{});
-    const auto start = display.update(100, streaming, none, 119, false, 0);
+    LedDisplay display(0);
+    assert(display.update(0, DisplayLink::off, none, 19, false, 0) == LedFrame{});
+    const auto start = display.update(100, streaming, none, 19, false, 0);
     assert(start.back() == pink && start.front() == off);
-    assert(display.update(290, streaming, none, 119, false, 0)[5] == mint);
-    const auto end = display.update(528, streaming, none, 119, false, 0);
+    assert(display.update(290, streaming, none, 19, false, 0)[5] == mint);
+    const auto end = display.update(528, streaming, none, 19, false, 0);
     assert(end.back() == off && end.front().blue == 50 && end.front().green > end.front().red);
 
-    auto frame = display.update(800, streaming, none, 119, false, 0); // Step 34.
-    assert(frame[0] == green && frame[6].green == 41 && frame[7] == off);
-    display.update(810, streaming, none, 115, false, 0);
-    frame = display.update(875, streaming, none, 115, false, 0);
+    auto frame = display.update(800, streaming, none, 19, false, 0); // 69%
+    assert(frame[0] == green && frame[6].green == 46 && frame[7] == off);
+    display.update(810, streaming, none, 18, false, 0);
+    frame = display.update(875, streaming, none, 18, false, 0);
     assert((frame[0] == Rgb{26, 26, 0}));
-    frame = display.update(940, streaming, none, 115, false, 0); // Step 35.
-    assert(frame[0] == red && frame[6] == red && frame[7] == off);
-    display.update(950, streaming, none, 111, false, 0);
-    frame = display.update(1080, streaming, none, 111, false, 0); // Step 36.
-    assert((frame[6] == red && frame[7] == Rgb{10, 0, 0}));
-    display.update(1090, streaming, none, 119, false, 0);
-    frame = display.update(1155, streaming, none, 119, false, 0);
-    assert(frame[0].green > 0 && frame[0].green < 51);
-    assert(display.update(1220, streaming, none, 119, false, 0)[0] == green);
+    frame = display.update(940, streaming, none, 18, false, 0); // 71%
+    assert((frame[0] == red && frame[6] == red && frame[7] == Rgb{5, 0, 0}));
 
-    constexpr std::array brightness{0u, 10u, 20u, 31u, 41u, 51u};
-    for (unsigned step = 0; step <= 50; ++step) {
-        const auto attenuation = static_cast<std::uint8_t>(255 - 4 * step);
-        const auto now = 1500u + 200 * step;
+    // The host uses a cubic scale. Check the observed Linux level and common slider positions.
+    constexpr std::array cases{
+        std::pair{255, 1}, std::pair{156, 5}, std::pair{140, 7}, std::pair{120, 10},
+        std::pair{60, 32}, std::pair{36, 50}, std::pair{19, 69}, std::pair{18, 71}, std::pair{0, 100},
+    };
+    unsigned now = 1100;
+    for (const auto [attenuation, percent] : cases) {
         display.update(now, streaming, none, attenuation, false, 0);
         const auto settled = display.update(now + 130, streaming, none, attenuation, false, 0);
         for (unsigned pixel = 0; pixel < led_count; ++pixel) {
-            const auto level = std::clamp(static_cast<int>(step) - static_cast<int>(5 * pixel), 0, 5);
-            const auto channel = brightness[level];
-            assert(settled[pixel].red == (step >= 35 ? channel : 0));
-            assert(settled[pixel].green == (step < 35 ? channel : 0));
+            const auto level = std::clamp(percent - static_cast<int>(10 * pixel), 0, 10);
+            const auto channel = (51 * level + 5) / 10;
+            assert(settled[pixel].red == (percent >= 70 ? channel : 0));
+            assert(settled[pixel].green == (percent < 70 ? channel : 0));
             assert(settled[pixel].blue == 0);
         }
+        now += 200;
     }
+    LedDisplay limited(120);
+    limited.update(0, streaming, none, 0, false, 0);
+    assert(limited.update(700, streaming, none, 0, false, 0) == LedFrame{green});
 }
 
 void volume_intro_test()
 {
     constexpr Rgb lavender{36, 21, 51}, green{0, 51, 0}, off{};
     LedDisplay display(120);
-    display.update(0, streaming, none, 241, false, 0);
-    display.update(800, streaming, mode, 241, false, 0); // Enter VU mode.
+    display.update(0, streaming, none, 120, false, 0);
+    display.update(800, streaming, mode, 120, false, 0); // Enter VU mode.
     constexpr unsigned start = 1800;
-    assert(display.update(start, streaming, mode, 241, false, 0) == LedFrame{});
-    assert((display.update(start + 270, streaming, none, 241, false, 0) ==
+    assert(display.update(start, streaming, mode, 120, false, 0) == LedFrame{});
+    assert((display.update(start + 270, streaming, none, 120, false, 0) ==
             LedFrame{lavender, lavender, lavender, lavender, lavender}));
-    assert((display.update(start + 470, streaming, none, 241, false, 0) == LedFrame{lavender, lavender}));
-    assert((display.update(start + 800, streaming, none, 241, false, 0) ==
+    assert((display.update(start + 470, streaming, none, 120, false, 0) == LedFrame{lavender, lavender}));
+    assert((display.update(start + 800, streaming, none, 120, false, 0) ==
             LedFrame{lavender, lavender, lavender, lavender, lavender, lavender, lavender, lavender}));
-    const auto fading = display.update(start + 900, streaming, none, 241, false, 0);
+    const auto fading = display.update(start + 900, streaming, none, 120, false, 0);
     assert((fading.front() == Rgb{18, 36, 26} && fading[7] == Rgb{18, 11, 26} && fading[8] == off));
-    assert(display.update(start + 1000, streaming, none, 241, false, 0) == LedFrame{green});
+    assert(display.update(start + 1000, streaming, none, 120, false, 0) == LedFrame{green});
 }
 
 void vu_display_test()
 {
     constexpr Rgb green{0, 51, 0}, yellow{51, 34, 0}, red{51, 0, 0}, off{};
     constexpr std::uint32_t full = 0x80000000u;
-    LedDisplay display(55);
-    display.update(0, streaming, none, 119, false, full);
-    display.update(800, streaming, mode, 119, false, full);
-    auto frame = display.update(860, streaming, none, 119, false, full);
+    LedDisplay display(0);
+    display.update(0, streaming, none, 19, false, full);
+    display.update(800, streaming, mode, 19, false, full);
+    auto frame = display.update(860, streaming, none, 19, false, full);
     assert(frame[4].blue == 51 && frame[5] == frame[4] && frame[0] == off);
-    assert(display.update(1200, streaming, none, 119, false, full) == LedFrame{});
-    assert(display.update(1260, streaming, none, 119, false, full) == frame);
-    frame = display.update(1800, streaming, none, 119, false, full);
+    assert(display.update(1200, streaming, none, 19, false, full) == LedFrame{});
+    assert(display.update(1260, streaming, none, 19, false, full) == frame);
+    frame = display.update(1800, streaming, none, 19, false, full);
     assert(frame[5] == green && frame[6] == yellow && frame[8] == yellow && frame[9] == red);
-    assert(display.update(1834, streaming, none, 119, false, 2147483) == LedFrame{});
-    assert(display.update(1868, streaming, none, 119, false, 2147484)[0] == green);
+    assert(display.update(1834, streaming, none, 19, false, 0) == LedFrame{});
+    assert(display.update(1868, streaming, none, 19, false, 2147484)[0] == green);
 
-    display.update(1900, streaming, none, 115, false, full);
-    assert(display.update(1950, streaming, none, 115, false, full)[0].green == 26);
-    assert(display.update(2000, streaming, none, 115, false, full) == LedFrame{});
-    assert(display.update(2100, streaming, none, 115, false, full)[0] == red);
-    display.update(2500, streaming, none, 111, false, full); // Extend the hold.
-    assert(display.update(3999, streaming, none, 111, false, full)[0] == red);
-    assert(display.update(4050, streaming, none, 111, false, full)[0].red == 26);
-    const auto reversing = display.update(4050, streaming, none, 115, false, full);
+    assert(display.update(1870, streaming, none, 19, false, 0x10000000u) ==
+           (LedFrame{green, green, green, green, green})); // 1/8 amplitude is 50%.
+    frame = display.update(1880, streaming, none, 19, false, 0x40000000u);
+    assert(frame[6] == yellow && frame[7].red == 46 && frame[8] == off); // 79%
+    display.update(1900, streaming, none, 18, false, full);
+    assert(display.update(1950, streaming, none, 18, false, full)[0].green == 26);
+    assert(display.update(2000, streaming, none, 18, false, full) == LedFrame{});
+    assert(display.update(2100, streaming, none, 18, false, full)[0] == red);
+    display.update(2500, streaming, none, 15, false, full); // Extend the hold.
+    assert(display.update(3999, streaming, none, 15, false, full)[0] == red);
+    assert(display.update(4050, streaming, none, 15, false, full)[0].red == 26);
+    const auto reversing = display.update(4050, streaming, none, 18, false, full);
     assert(reversing[0].red == 26);
-    assert(display.update(4100, streaming, none, 115, false, full)[0] == red);
-    assert(display.update(5650, streaming, none, 115, false, full) == LedFrame{});
-    assert(display.update(5750, streaming, none, 115, false, full)[0] == green);
+    assert(display.update(4100, streaming, none, 18, false, full)[0] == red);
+    assert(display.update(5650, streaming, none, 18, false, full) == LedFrame{});
+    assert(display.update(5750, streaming, none, 18, false, full)[0] == green);
 
-    display.update(5800, streaming, mode, 115, false, full);
-    frame = display.update(6200, streaming, none, 115, false, full);
+    display.update(5800, streaming, mode, 18, false, full);
+    frame = display.update(6200, streaming, none, 18, false, full);
     assert((frame.front() == Rgb{36, 21, 51} && frame.back() == off));
-    display.update(6250, streaming, mode, 115, false, full); // Interrupt the Volume intro.
-    display.update(6500, streaming, none, 119, false, full); // Queue an overlay during the VU intro.
-    display.update(7250, streaming, none, 119, false, full);
-    assert(display.update(7450, streaming, none, 119, false, full)[0] == green);
-    assert(display.update(7500, DisplayLink::off, none, 119, false, full) == LedFrame{});
-    assert(display.update(7800, streaming, none, 119, false, full).back().red == 51);
-    assert(display.update(8500, streaming, none, 119, false, full).front() == green);
+    display.update(6250, streaming, mode, 18, false, full); // Interrupt the Volume intro.
+    display.update(6500, streaming, none, 19, false, full); // Queue an overlay during the VU intro.
+    display.update(7250, streaming, none, 19, false, full);
+    assert(display.update(7450, streaming, none, 19, false, full)[0] == green);
+    assert(display.update(7500, DisplayLink::off, none, 19, false, full) == LedFrame{});
+    assert(display.update(7800, streaming, none, 19, false, full).back().red == 51);
+    assert(display.update(8500, streaming, none, 19, false, full).front() == green);
 }
+
+constexpr LedFrame bar_at_71_percent(Rgb full, Rgb partial)
+{
+    return {full, full, full, full, full, full, full, partial};
+}
+
+constexpr auto red_bar = bar_at_71_percent({51, 0, 0}, {5, 0, 0});
+constexpr auto white_bar = bar_at_71_percent({51, 51, 51}, {5, 5, 5});
 
 void muted_display_test()
 {
     using DisplayLink::idle;
     using DisplayButton::volume;
-    constexpr Rgb green{0, 51, 0}, half_green{0, 26, 0}, white{51, 51, 51}, red{51, 0, 0};
+    constexpr Rgb half_green{0, 26, 0}, green{0, 51, 0};
+    constexpr auto green_bar = bar_at_71_percent(green, {0, 5, 0});
     constexpr LedFrame black{};
-    constexpr LedFrame green_bar{green, green, green, green, green, green, green};
-    constexpr LedFrame white_bar{white, white, white, white, white, white, white};
-    constexpr LedFrame red_bar{red, red, red, red, red, red, red};
     constexpr std::uint32_t peak = 2147484;
-    LedDisplay display(120);
+    LedDisplay display(0);
     const auto update = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
                             bool muted = true) {
-        return display.update(now, link, button, 160, muted, peak);
+        return display.update(now, link, button, 18, muted, peak);
     };
 
     update(0, streaming, none, false);
@@ -209,8 +220,8 @@ void muted_display_test()
     assert(update(122700) == green_bar); // Streaming mute has no two-minute timeout.
     assert(update(122701, streaming, none, false) == LedFrame{green});
 
-    display.update(123000, streaming, none, 158, false, peak);
-    assert(display.update(123200, streaming, none, 158, false, peak) == red_bar); // Live VU overlay.
+    display.update(123000, streaming, none, 19, false, peak);
+    assert(display.update(123200, streaming, none, 19, false, peak)[6].green == 46); // Live VU overlay.
     assert(update(123300) == black);
     assert(update(123500) == green_bar);
     assert(update(123501, streaming, none, false) == LedFrame{green}); // Muting discarded the overlay.
@@ -230,26 +241,23 @@ void audio_idle_display_test()
 {
     using DisplayLink::idle;
     using DisplayButton::volume;
-    constexpr Rgb white{51, 51, 51}, red{51, 0, 0}, cyan{0, 51, 51}, green{0, 51, 0};
-    constexpr LedFrame black{}, white_bar{white, white, white, white, white, white, white};
-    constexpr LedFrame red_bar{red, red, red, red, red, red, red};
+    constexpr Rgb cyan{0, 51, 51}, green{0, 51, 0};
+    constexpr LedFrame black{};
     constexpr LedFrame vu{green};
     constexpr std::uint32_t peak = 2147484;
-    LedDisplay display(120);
+    LedDisplay display(0);
     constexpr std::uint32_t entered = 0xfffffff0u;
     const auto update = [&](unsigned elapsed, DisplayLink link = idle, DisplayButton button = none) {
-        return display.update(entered + elapsed, link, button, 160, false, peak);
+        return display.update(entered + elapsed, link, button, 18, false, peak);
     };
 
-    display.update(entered - 2200, streaming, none, 160, false, peak);
-    assert(display.update(entered - 1400, streaming, none, 160, false, peak) == red_bar);
-    display.update(entered - 1300, streaming, mode, 160, false, peak);
-    assert(display.update(entered - 1, streaming, none, 160, false, peak) == vu);
-    constexpr Rgb half_white{26, 26, 26};
-    constexpr LedFrame half_bar{half_white, half_white, half_white, half_white, half_white, half_white, half_white};
-    constexpr Rgb dim_white{31, 31, 31}, dim_half{16, 16, 16};
-    constexpr LedFrame dim_bar{dim_white, dim_white, dim_white, dim_white, dim_white, dim_white, dim_white};
-    constexpr LedFrame dim_half_bar{dim_half, dim_half, dim_half, dim_half, dim_half, dim_half, dim_half};
+    display.update(entered - 2200, streaming, none, 18, false, peak);
+    assert(display.update(entered - 1400, streaming, none, 18, false, peak) == red_bar);
+    display.update(entered - 1300, streaming, mode, 18, false, peak);
+    assert(display.update(entered - 1, streaming, none, 18, false, peak) == vu);
+    constexpr auto half_bar = bar_at_71_percent({26, 26, 26}, {3, 3, 3});
+    constexpr auto dim_bar = bar_at_71_percent({31, 31, 31}, {3, 3, 3});
+    constexpr auto dim_half_bar = bar_at_71_percent({16, 16, 16}, {2, 2, 2});
     assert(update(0) == black);
     assert(update(100) == half_bar);
     assert(update(200) == white_bar && update(600) == white_bar);
@@ -282,9 +290,9 @@ void audio_idle_display_test()
     assert(update(128700) == red_bar); // Waking the VU display shows the stored volume.
     assert(update(128701, streaming) == vu);
     assert(update(129000) == black && update(129200) == white_bar);
-    display.update(entered + 129500, idle, volume, 200, false, 0);
-    assert(display.update(entered + 129700, idle, none, 200, false, 0).front() == green);
-    assert(display.update(entered + 134498, idle, none, 200, false, 0).front() == green);
+    display.update(entered + 129500, idle, volume, 120, false, 0);
+    assert(display.update(entered + 129700, idle, none, 120, false, 0).front() == green);
+    assert(display.update(entered + 134498, idle, none, 120, false, 0).front() == green);
     update(134499, idle, volume); // Extend the wake just before it expires.
     assert(update(139498) == red_bar);
     assert(update(139499) == black);
@@ -303,7 +311,7 @@ void display_brightness_test()
     constexpr std::uint32_t peak = 2147484;
     constexpr std::uint32_t start = 0xfffffff0u;
     LedDisplay display(120);
-    const auto update = [&](unsigned elapsed, DisplayButton button = none, std::uint8_t attenuation = 241,
+    const auto update = [&](unsigned elapsed, DisplayButton button = none, std::uint8_t attenuation = 120,
                             bool muted = false) {
         return display.update(start + elapsed, streaming, button, attenuation, muted, 0);
     };
@@ -312,30 +320,30 @@ void display_brightness_test()
     assert(update(179999) == green_bar && update(180000) == dim_green_bar);
     assert(update(180001, volume) == green_bar); // A press restores brightness even at a volume limit.
     assert(update(360000) == green_bar && update(360001) == dim_green_bar);
-    assert(update(360002, none, 239) == green_bar); // Host changes can leave the bar length identical.
-    assert(update(540002, none, 239) == dim_green_bar);
-    assert(update(540003, none, 239, true) == black);
-    assert(update(540203, none, 239, true) == green_bar);
-    assert(update(720203, none, 239, true) == dim_green_bar);
-    assert(update(720204, none, 239) == green_bar);
+    assert(update(360002, none, 119) == green_bar); // Host changes can leave the bar length identical.
+    assert(update(540002, none, 119) == dim_green_bar);
+    assert(update(540003, none, 119, true) == black);
+    assert(update(540203, none, 119, true) == green_bar);
+    assert(update(720203, none, 119, true) == dim_green_bar);
+    assert(update(720204, none, 119) == green_bar);
 
-    display.update(start + 900134, streaming, mode, 239, false, peak);
-    assert(display.update(start + 901134, streaming, none, 239, false, peak).front() == green);
-    const auto dim = display.update(start + 1080134, streaming, none, 239, false, 0x80000000u);
+    display.update(start + 900134, streaming, mode, 119, false, peak);
+    assert(display.update(start + 901134, streaming, none, 119, false, peak).front() == green);
+    const auto dim = display.update(start + 1080134, streaming, none, 119, false, 0x80000000u);
     assert(dim[0] == dim_green && dim[6] == dim_yellow); // Audio peaks do not restart inactivity.
-    assert(display.update(start + 1080135, streaming, none, 239, false, 0x80000000u, true)[6] == yellow);
+    assert(display.update(start + 1080135, streaming, none, 119, false, 0x80000000u, true)[6] == yellow);
 
     constexpr unsigned close = 1300000;
-    assert(display.update(start + close, idle, none, 239, false, 0) == black);
-    assert(display.update(start + close + 200, idle, none, 239, false, 0) == white);
-    assert(display.update(start + close + 60200, idle, none, 239, false, 0) == dim_white);
-    assert(display.update(start + close + 60201, idle, none, 239, false, 0, true) == white);
-    assert(display.update(start + close + 61700, idle, none, 239, false, 0) == white);
-    assert(display.update(start + close + 120000, idle, none, 239, false, 0, true) == black);
-    assert(display.update(start + close + 120001, streaming, none, 239, false, peak).front() == green);
-    assert(display.update(start + close + 300001, streaming, none, 239, false, peak).front() == dim_green);
-    assert(display.update(start + close + 300002, off, mode, 239, false, peak, true) == black);
-    assert((display.update(start + close + 300003, streaming, none, 239, false, peak).back() == Rgb{51, 22, 32}));
+    assert(display.update(start + close, idle, none, 119, false, 0) == black);
+    assert(display.update(start + close + 200, idle, none, 119, false, 0) == white);
+    assert(display.update(start + close + 60200, idle, none, 119, false, 0) == dim_white);
+    assert(display.update(start + close + 60201, idle, none, 119, false, 0, true) == white);
+    assert(display.update(start + close + 61700, idle, none, 119, false, 0) == white);
+    assert(display.update(start + close + 120000, idle, none, 119, false, 0, true) == black);
+    assert(display.update(start + close + 120001, streaming, none, 119, false, peak).front() == green);
+    assert(display.update(start + close + 300001, streaming, none, 119, false, peak).front() == dim_green);
+    assert(display.update(start + close + 300002, off, mode, 119, false, peak, true) == black);
+    assert((display.update(start + close + 300003, streaming, none, 119, false, peak).back() == Rgb{51, 22, 32}));
 }
 
 void usb_suspend_display_test()
@@ -347,24 +355,24 @@ void usb_suspend_display_test()
     constexpr std::uint32_t peak = 2147484;
     constexpr LedFrame black{}, vu{green};
     LedDisplay display(120);
-    display.update(0, streaming, none, 241, false, peak);
-    display.update(800, streaming, mode, 241, false, peak);
-    assert(display.update(1800, streaming, none, 241, false, peak) == vu);
-    assert(display.update(2000, idle, none, 241, false, 0) == black);
-    assert(display.update(2130, idle, none, 241, false, 0) != black);
-    assert(display.update(2131, off, none, 241, false, 0) == black);
-    assert(display.update(4010, off, mode, 241, false, 0) == black);
-    assert(display.update(6010, off, volume, 241, false, 0) == black);
-    assert(display.update(124000, off, none, 241, false, 0) == black);
-    assert(display.update(124001, streaming, none, 241, false, peak).back() == pink);
-    assert(display.update(124701, streaming, none, 241, false, peak) == vu);
+    display.update(0, streaming, none, 120, false, peak);
+    display.update(800, streaming, mode, 120, false, peak);
+    assert(display.update(1800, streaming, none, 120, false, peak) == vu);
+    assert(display.update(2000, idle, none, 120, false, 0) == black);
+    assert(display.update(2130, idle, none, 120, false, 0) != black);
+    assert(display.update(2131, off, none, 120, false, 0) == black);
+    assert(display.update(4010, off, mode, 120, false, 0) == black);
+    assert(display.update(6010, off, volume, 120, false, 0) == black);
+    assert(display.update(124000, off, none, 120, false, 0) == black);
+    assert(display.update(124001, streaming, none, 120, false, peak).back() == pink);
+    assert(display.update(124701, streaming, none, 120, false, peak) == vu);
 
-    assert(display.update(125000, idle, none, 241, false, 0) == black);
-    assert(display.update(245000, idle, none, 241, false, 0) == black);
-    assert(display.update(245001, off, none, 241, false, 0) == black);
-    assert(display.update(246000, idle, none, 241, false, 0).back() == pink);
-    assert(display.update(247700, idle, none, 241, false, 0) == LedFrame{white});
-    assert(display.update(366000, idle, none, 241, false, 0) == black);
+    assert(display.update(125000, idle, none, 120, false, 0) == black);
+    assert(display.update(245000, idle, none, 120, false, 0) == black);
+    assert(display.update(245001, off, none, 120, false, 0) == black);
+    assert(display.update(246000, idle, none, 120, false, 0).back() == pink);
+    assert(display.update(247700, idle, none, 120, false, 0) == LedFrame{white});
+    assert(display.update(366000, idle, none, 120, false, 0) == black);
 }
 
 void mode_interrupts_animation_test()
@@ -372,11 +380,11 @@ void mode_interrupts_animation_test()
     constexpr Rgb pink{51, 22, 32}, cyan{0, 51, 51}, lavender{36, 21, 51}, green{0, 51, 0};
     constexpr std::uint32_t peak = 0x80000000u;
     constexpr LedFrame black{};
-    LedDisplay display(120);
-    display.update(0, streaming, none, 241, false, peak);
-    display.update(800, DisplayLink::off, none, 241, false, peak);
+    LedDisplay display(0);
+    display.update(0, streaming, none, 120, false, peak);
+    display.update(800, DisplayLink::off, none, 120, false, peak);
     const auto update = [&](unsigned now, DisplayButton button = none) {
-        return display.update(now, streaming, button, 241, false, peak);
+        return display.update(now, streaming, button, 120, false, peak);
     };
 
     assert(update(1000).back() == pink);
@@ -389,10 +397,10 @@ void mode_interrupts_animation_test()
     const auto frame = update(2470);
     assert(frame[0] == green && frame[5] == green);
 
-    display.update(2500, streaming, none, 228, false, peak);
-    assert((display.update(2700, streaming, none, 228, false, peak) == LedFrame{green, green}));
-    assert(display.update(2720, streaming, mode, 228, false, peak) == black);
-    assert(display.update(2990, streaming, none, 228, false, peak).front() == lavender);
+    display.update(2500, streaming, none, 84, false, peak);
+    assert((display.update(2700, streaming, none, 84, false, peak) == LedFrame{green, green}));
+    assert(display.update(2720, streaming, mode, 84, false, peak) == black);
+    assert(display.update(2990, streaming, none, 84, false, peak).front() == lavender);
 }
 
 } // namespace

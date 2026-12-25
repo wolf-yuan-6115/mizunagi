@@ -51,7 +51,7 @@ public:
 
 private:
     enum class Mode { volume, vu };
-    LedFrame render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned steps,
+    LedFrame render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned percent,
                     bool adjusted, bool muted, std::uint32_t peak);
 
     const std::uint8_t loudest_;

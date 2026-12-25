@@ -6,6 +6,8 @@ The default build keeps the headphone amp off. Hardware qualification is pending
 
 Volume starts at 10% of the configured volume range, rounded to the nearest DAC step. The USB host can override it within the configured limit. The volume buttons adjust playback volume. The Mode button switches the LEDs between a volume bar and a VU meter.
 
+Both displays use a cubic volume scale with one LED per 10 percentage points. The volume bar follows the Linux mixer scale, where −60 dB is 10% and 0 dB is 100%. The VU meter shows the louder channel's PCM peak before DAC attenuation. A peak at one-eighth of full scale lights five LEDs.
+
 ## Build and test
 
 Install Arm GNU Toolchain 14.2.Rel1, CMake 3.25 or newer, Ninja, Just, West, Python 3.10 or newer, and a native C++20 compiler for host tests. Add the Arm tools to `PATH` or set `ARM_GNU_ROOT` to the toolchain directory containing `bin/`.

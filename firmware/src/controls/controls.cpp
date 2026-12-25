@@ -25,6 +25,20 @@ constexpr unsigned button_wake_ms = 5000;
 constexpr unsigned streaming_dim_ms = 180000;
 constexpr unsigned idle_dim_ms = 60000;
 constexpr unsigned dimmed_percent = 60;
+constexpr unsigned percent_per_led = 100 / led_count;
+
+// The Linux mixer displays the cube root of linear gain. Each DAC step is -0.5 dB,
+// so the displayed fraction is 10^(-code / 120). Build the table at compile time.
+constexpr auto volume_percent = [] {
+    std::array<std::uint8_t, 256> levels{};
+    constexpr double ratio = 0.9809947127268773; // 10^(-1/120)
+    double percent = 100;
+    for (auto& level : levels) {
+        level = static_cast<std::uint8_t>(percent + 0.5);
+        percent *= ratio;
+    }
+    return levels;
+}();
 
 bool reached(std::uint32_t now, std::uint32_t deadline)
 {
@@ -48,18 +62,18 @@ LedFrame mix(const LedFrame& from, const LedFrame& to, unsigned elapsed, unsigne
     return result;
 }
 
-LedFrame bar(unsigned steps, Rgb color)
+LedFrame bar(unsigned percent, Rgb color)
 {
     LedFrame frame;
     for (auto& pixel : frame) {
-        const auto level = std::min(steps, 5u);
-        pixel = mix(Rgb{}, color, level, 5);
-        steps -= level;
+        const auto level = std::min(percent, percent_per_led);
+        pixel = mix(Rgb{}, color, level, percent_per_led);
+        percent -= level;
     }
     return frame;
 }
 
-LedFrame blink_bar(std::uint32_t elapsed, unsigned steps, Rgb color)
+LedFrame blink_bar(std::uint32_t elapsed, unsigned percent, Rgb color)
 {
     constexpr unsigned fade_end = blink_fade_out_ms + blink_fade_ms;
     const unsigned phase = elapsed % blink_period_ms;
@@ -67,20 +81,29 @@ LedFrame blink_bar(std::uint32_t elapsed, unsigned steps, Rgb color)
         return {};
     }
     const unsigned fade = std::min({phase, blink_fade_ms, fade_end - phase});
-    return mix({}, bar(steps, color), fade, blink_fade_ms);
+    return mix({}, bar(percent, color), fade, blink_fade_ms);
 }
 
 LedFrame meter(std::uint32_t peak)
 {
-    // Q31 magnitudes at -60, -54, ..., -6 dBFS.
-    constexpr std::array<std::uint32_t, led_count> thresholds{
-        2147484, 4284793, 8549286, 17058069, 34035322,
-        67909396, 135497058, 270352174, 539423504, 1076291389,
-    };
+    // Round the cube root of a Q31 magnitude to the nearest percent. Compare
+    // cubes at half-percent boundaries to avoid floating point on the MCU.
+    constexpr auto thresholds = [] {
+        std::array<std::uint32_t, 100> result{};
+        constexpr std::uint64_t scale = 200 * 200 * 200;
+        for (unsigned i = 0; i < result.size(); ++i) {
+            const std::uint64_t boundary = 2 * i + 1;
+            const auto scaled = (boundary * boundary * boundary) << 31;
+            result[i] = (scaled + scale - 1) / scale;
+        }
+        return result;
+    }();
+    const auto percent = std::ranges::upper_bound(thresholds, peak) - thresholds.begin();
     constexpr Rgb yellow{brightness, 34, 0};
-    LedFrame frame{};
-    for (unsigned i = 0; i < led_count && peak >= thresholds[i]; ++i) {
-        frame[i] = i < 6 ? green : (i < 9 ? yellow : red);
+    auto frame = bar(percent, green);
+    for (unsigned i = 6; i < led_count; ++i) {
+        const auto level = frame[i].green;
+        frame[i] = mix(Rgb{}, i < 9 ? yellow : red, level, brightness);
     }
     return frame;
 }
@@ -112,9 +135,9 @@ LedFrame volume_intro(unsigned elapsed)
     constexpr Rgb lavender{36, 21, brightness};
     constexpr unsigned peak_ms = 270;
     constexpr unsigned dip_ms = 470;
-    constexpr unsigned peak = 25;
-    constexpr unsigned dip = 10;
-    constexpr unsigned end = 40;
+    constexpr unsigned peak = 50;
+    constexpr unsigned dip = 20;
+    constexpr unsigned end = 80;
     if (elapsed < peak_ms) {
         return bar(elapsed * peak / peak_ms, lavender);
     }
@@ -187,18 +210,18 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
     }
     muted_ = muted;
 
-    const unsigned steps = (50u * (255 - std::max(attenuation, loudest_))) / std::max(1, 255 - loudest_);
-    const auto frame = render(now, link, button, steps, adjusted, muted, peak);
+    const unsigned percent = volume_percent[std::max(attenuation, loudest_)];
+    const auto frame = render(now, link, button, percent, adjusted, muted, peak);
     return inactive_ms_ == dim_after ? mix({}, frame, dimmed_percent, 100) : frame;
 }
 
-LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned steps,
+LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned percent,
                             bool adjusted, bool muted, std::uint32_t peak)
 {
     const unsigned elapsed = now - last_update_;
     last_update_ = now;
 
-    const auto target = bar(steps, steps >= 35 ? red : green);
+    const auto target = bar(percent, percent >= 70 ? red : green);
     volume_fade_ms_ += std::min(elapsed, volume_fade_ms - volume_fade_ms_);
     const auto volume = volume_fade_ms_ == volume_fade_ms ? volume_target_ :
         mix(volume_from_, volume_target_, volume_fade_ms_, volume_fade_ms);
@@ -254,7 +277,7 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
     }
 
     const auto blink_started = awake ? mute_blink_started_ : idle_blink_started_;
-    const auto blink = blink_started ? blink_bar(now - *blink_started, steps, idle ? white : green) : LedFrame{};
+    const auto blink = blink_started ? blink_bar(now - *blink_started, percent, idle ? white : green) : LedFrame{};
     if (boot_started_) {
         const unsigned age = now - *boot_started_;
         if (age < boot_ms) {
