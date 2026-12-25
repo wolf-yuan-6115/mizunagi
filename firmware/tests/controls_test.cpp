@@ -30,6 +30,42 @@ void button_test()
     assert(button.pressed(true, 262));
 }
 
+void volume_hold_test()
+{
+    using enum VolumePress;
+    VolumeButtons buttons;
+    const auto hold_up = [&](std::uint32_t now) { return buttons.update(true, false, now, true); };
+    assert(hold_up(0xffffffec) == none);
+    assert(hold_up(0) == up);
+    assert(hold_up(399) == none);
+    assert(hold_up(400) == up);
+    assert(hold_up(499) == none);
+    assert(hold_up(500) == up);
+    assert(hold_up(900) == up);
+    assert(hold_up(901) == none);
+    assert(buttons.update(false, false, 1000, true) == none);
+    assert(buttons.update(false, false, 1020, true) == none);
+    assert(buttons.update(false, true, 1030, true) == none);
+    assert(buttons.update(false, true, 1050, true) == down);
+    assert(buttons.update(false, true, 1450, true) == down);
+    assert(buttons.update(false, true, 1500, false) == none);
+    assert(buttons.update(false, true, 2000, true) == none);
+}
+
+void simultaneous_volume_test()
+{
+    using enum VolumePress;
+    VolumeButtons buttons;
+    assert(buttons.update(true, false, 0, true) == none);
+    assert(buttons.update(true, false, 20, true) == up);
+    assert(buttons.update(true, true, 420, true) == none);
+    assert(buttons.update(true, true, 440, true) == both);
+    assert(buttons.update(true, true, 900, true) == none);
+    assert(buttons.update(true, false, 910, true) == none);
+    assert(buttons.update(true, false, 930, true) == none);
+    assert(buttons.update(true, false, 1400, true) == none);
+}
+
 void jack_wrap_test()
 {
     JackDetect jack;
@@ -50,6 +86,8 @@ void jack_wrap_test()
 void test_controls()
 {
     button_test();
+    volume_hold_test();
+    simultaneous_volume_test();
     jack_wrap_test();
 }
 

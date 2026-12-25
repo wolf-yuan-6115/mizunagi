@@ -18,7 +18,8 @@ void firmware_main()
     Playback playback(board, volume, settings::amp_enabled);
     LedStrip leds;
     LedDisplay display(settings::loudest);
-    DebouncedButton up, down, mode;
+    VolumeButtons volume_buttons;
+    DebouncedButton mode;
     Console console(board, usb, playback);
 
     board.initialize();
@@ -49,12 +50,12 @@ void firmware_main()
         const auto now = Board::milliseconds();
         const auto state = usb.display_state(now);
         const bool buttons_enabled = state.link != DisplayLink::off;
-        const bool increase = up.pressed(Board::button_pressed(18), now, buttons_enabled);
-        const bool decrease = down.pressed(Board::button_pressed(17), now, buttons_enabled);
+        const auto press = volume_buttons.update(Board::button_pressed(18), Board::button_pressed(17),
+                                                 now, buttons_enabled);
         const bool change_mode = mode.pressed(Board::button_pressed(16), now, buttons_enabled);
         const auto button = change_mode ? DisplayButton::mode :
-            (increase || decrease) ? DisplayButton::volume : DisplayButton::none;
-        if ((increase != decrease) && volume.step(increase)) {
+            press != VolumePress::none ? DisplayButton::volume : DisplayButton::none;
+        if ((press == VolumePress::up || press == VolumePress::down) && volume.step(press == VolumePress::up)) {
             usb.local_volume_changed();
         }
         const auto request = usb.request();

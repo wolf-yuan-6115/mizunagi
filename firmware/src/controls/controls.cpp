@@ -22,6 +22,8 @@ constexpr unsigned blink_period_ms = 1500;
 constexpr unsigned blink_fade_ms = 200;
 constexpr unsigned blink_fade_out_ms = 600;
 constexpr unsigned button_wake_ms = 5000;
+constexpr unsigned volume_hold_ms = 400;
+constexpr unsigned volume_repeat_ms = 100;
 constexpr unsigned streaming_dim_ms = 180000;
 constexpr unsigned idle_dim_ms = 60000;
 constexpr unsigned dimmed_percent = 60;
@@ -181,6 +183,26 @@ bool DebouncedButton::pressed(bool raw, std::uint32_t now, bool enabled)
         return stable_;
     }
     return false;
+}
+
+VolumePress VolumeButtons::update(bool up, bool down, std::uint32_t now, bool enabled)
+{
+    const bool increase = up_.pressed(up, now, enabled);
+    const bool decrease = down_.pressed(down, now, enabled);
+    if (!enabled || up_.held() == down_.held()) {
+        repeat_at_.reset();
+        return increase || decrease ? VolumePress::both : VolumePress::none;
+    }
+    if (increase || decrease) {
+        repeat_at_ = now + volume_hold_ms;
+    } else {
+        // Stop on the first release sample and never replay missed steps.
+        if (up != up_.held() || down != down_.held() || !repeat_at_ || !reached(now, *repeat_at_)) {
+            return VolumePress::none;
+        }
+        repeat_at_ = now + volume_repeat_ms;
+    }
+    return up_.held() ? VolumePress::up : VolumePress::down;
 }
 
 void JackDetect::edge(std::uint32_t now)

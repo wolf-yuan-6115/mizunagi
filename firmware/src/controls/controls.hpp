@@ -10,11 +10,23 @@ namespace mizunagi {
 class DebouncedButton {
 public:
     bool pressed(bool raw, std::uint32_t now, bool enabled = true);
+    bool held() const { return stable_; }
 
 private:
     std::uint32_t changed_at_{};
     bool sampled_{};
     bool stable_{};
+};
+
+enum class VolumePress { none, up, down, both };
+
+class VolumeButtons {
+public:
+    VolumePress update(bool up, bool down, std::uint32_t now, bool enabled);
+
+private:
+    DebouncedButton up_, down_;
+    std::optional<std::uint32_t> repeat_at_;
 };
 
 class JackDetect {
