@@ -1,6 +1,5 @@
 #include "usb_audio.hpp"
 #include "controls/controls.hpp"
-#include "usb_vbus.hpp"
 
 #include "fsl_clock.h"
 #include "usb_device_ch9.h"
@@ -138,7 +137,8 @@ void UsbAudio::irq()
 
 void UsbAudio::apply_vbus(bool valid, bool latched)
 {
-    const auto event = vbus_event(vbus_, valid, latched);
+    const bool starting = board_.converter_starting() && configured_ && alternate_ && !suspended_ && !resetting_;
+    const auto event = vbus_filter_.sample(Board::milliseconds(), starting, vbus_, valid, latched);
     if (event == VbusEvent::interrupted) {
         board_.unsafe_stop();
         display_interrupted_ = true;
@@ -191,6 +191,7 @@ void UsbAudio::local_volume_changed()
 
 void UsbAudio::change_stream()
 {
+    vbus_filter_ = {};
     ++session_;
     display_activity_ = true;
     meter_.reset();

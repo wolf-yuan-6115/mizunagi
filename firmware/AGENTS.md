@@ -81,6 +81,8 @@ Give one task ownership of audio GPIOs, DAC I²C, and SAI. USB and jack events u
 
 A VBUS sag can disable the amp in hardware while the MCU is still running. It can re-enable on recovery if the request stays high. Clear the request on USB/VBUS loss and run normal qualification before raising it again. Treat cable-pull shutdown as best effort. Keep the amp off in alt setting 0, with no plug, and during bootloader entry. Reinitialize the DAC after every hardware reset. If using the MCU watchdog, verify its reset restores the audio outputs to their externally biased off states.
 
+During the first 100 ms after `8V_EN` rises, keep the amp off and allow sampled VBUS dips shorter than 5 ms to recover without restarting playback. A latched VBUS edge always triggers an immediate stop. Outside this startup window, respond to sampled VBUS loss immediately.
+
 #### Initial timing constants
 
 These are bring-up defaults. Verify rail, clock, and amp guards on the assembled board.

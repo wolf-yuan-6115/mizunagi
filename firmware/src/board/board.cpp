@@ -19,6 +19,7 @@ constexpr std::uint32_t lock_pin = 1u;
 constexpr unsigned audio_channel = 15; // Highest of the default fixed eDMA priorities.
 constexpr std::array output_pins{11u, 5u, 19u, 14u, 3u};
 constexpr unsigned dac_address = 0x48;
+constexpr std::uint32_t converter_startup_ms = 100;
 
 alignas(32) __attribute__((section(".dma"))) PcmRing pcm;
 alignas(32) __attribute__((section(".dma"))) std::array<StereoFrame, max_block_frames> pcm_blocks[2];
@@ -191,7 +192,23 @@ void Board::output(Output signal, bool high)
             LPI2C_MasterDeinit(LPI2C1);
         }
     }
+    if (signal == Output::analog) {
+        // Publish the start time and 8V_EN together for the USB interrupt.
+        InterruptGuard guard;
+        gpio_write(output_pins[static_cast<unsigned>(signal)], high);
+        converter_started_at_ = high ? std::optional{milliseconds()} : std::nullopt;
+        return;
+    }
     gpio_write(output_pins[static_cast<unsigned>(signal)], high);
+}
+
+bool Board::converter_starting()
+{
+    // Called with USB interrupts excluded. Retire the window permanently on expiry.
+    if (converter_started_at_ && milliseconds() - *converter_started_at_ >= converter_startup_ms) {
+        converter_started_at_.reset();
+    }
+    return converter_started_at_.has_value() && !(GPIO1->DR & amp_pin);
 }
 
 bool Board::read_dac(std::uint8_t address, std::uint8_t& value)
@@ -341,7 +358,8 @@ void Board::amp_off()
 AmpEnable Board::amp_on(std::uint32_t interlock, std::uint32_t qualified_lock)
 {
     InterruptGuard guard;
-    if (!amp_enabled_ || interlock != this->interlock() || !vbus_valid() || !jack_confirmed()) {
+    if (!amp_enabled_ || interlock != this->interlock() || !vbus_valid() || !jack_confirmed() ||
+        converter_starting()) {
         return AmpEnable::request_changed;
     }
     constexpr auto vbus_flags = USB_OTGSC_AVVIE_MASK | USB_OTGSC_AVVIS_MASK | USB_OTGSC_BSVIS_MASK;

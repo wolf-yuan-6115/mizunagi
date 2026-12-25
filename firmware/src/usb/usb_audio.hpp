@@ -3,6 +3,7 @@
 #include "board/board.hpp"
 #include "descriptors.hpp"
 #include "usb_device_config.h"
+#include "usb_vbus.hpp"
 #include "usb.h"
 #include "usb_device.h"
 
@@ -94,6 +95,7 @@ private:
     bool configured_{};
     bool alternate_{};
     bool suspended_{};
+    VbusFilter vbus_filter_;
     bool vbus_{};
     bool display_interrupted_{};
     bool display_activity_{};

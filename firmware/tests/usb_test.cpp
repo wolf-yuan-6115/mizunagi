@@ -269,6 +269,24 @@ void vbus_dip_test()
     assert(vbus_event(true, false, true) == VbusEvent::interrupted);
     assert(vbus_event(false, true, false) == VbusEvent::restored);
     assert(vbus_event(false, false, false) == VbusEvent::unchanged);
+
+    VbusFilter filter;
+    constexpr auto keep = VbusEvent::unchanged;
+    constexpr auto stop = VbusEvent::interrupted;
+    assert(filter.sample(0, true, true, false, false) == keep);
+    assert(filter.sample(4, true, true, true, false) == keep);
+    assert(filter.sample(10, true, true, false, false) == keep);
+    assert(filter.sample(15, true, true, false, false) == stop);
+    assert(filter.sample(16, true, false, true, false) == VbusEvent::restored);
+    assert(filter.sample(20, true, true, false, false) == keep);
+    assert(filter.sample(25, true, true, true, false) == stop);
+    assert(filter.sample(30, true, true, false, false) == keep);
+    assert(filter.sample(31, true, true, true, true) == stop);
+    assert(filter.sample(40, false, true, false, false) == stop);
+    assert(filter.sample(95, true, true, false, false) == keep);
+    assert(filter.sample(100, false, true, true, false) == stop);
+    assert(filter.sample(UINT32_MAX, true, true, false, false) == keep);
+    assert(filter.sample(3, true, true, true, false) == keep);
 }
 
 } // namespace

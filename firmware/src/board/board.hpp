@@ -51,6 +51,7 @@ public:
     bool jack_confirmed();
     static bool button_pressed(unsigned pin);
     static bool vbus_valid();
+    bool converter_starting();
 
     void output(Output signal, bool high) override;
     bool dac_identified() override;
@@ -91,6 +92,7 @@ private:
 
     bool amp_enabled_;
     bool jack_active_high_;
+    std::optional<std::uint32_t> converter_started_at_;
     std::atomic<std::uint32_t> active_session_{};
     std::atomic<std::uint32_t> safety_generation_{};
     std::atomic<std::uint32_t> stop_sequence_{};
