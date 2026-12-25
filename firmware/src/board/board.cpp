@@ -226,7 +226,17 @@ bool Board::dac_identified()
 
 bool Board::configure_dac()
 {
-    return mute(true) && write_dac(0x01, 0x80);
+    // The ES9018K2M lost lock at 48 kHz on the bench with the default I²S
+    // bandwidth (5). Setting 10 held lock. Preserve the DSD setting in bits 3:0.
+    constexpr std::uint8_t bandwidth_register = 0x0c;
+    constexpr std::uint8_t i2s_mask = 0xf0;
+    constexpr std::uint8_t i2s_bandwidth = 0xa0;
+    if (!mute(true) || !write_dac(0x01, 0x80) ||
+        !dac_update(bandwidth_register, i2s_mask, i2s_bandwidth)) {
+        return false;
+    }
+    std::uint8_t value{};
+    return read_dac(bandwidth_register, value) && (value & i2s_mask) == i2s_bandwidth;
 }
 
 bool Board::mute(bool enabled)

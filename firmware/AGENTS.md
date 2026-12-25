@@ -110,6 +110,7 @@ Use **LPI2C1**, 7-bit address **`0x48`**, and 8-bit register indices. Start at 1
 | `0x01` | Write `0x80` for explicit 32-bit Philips I²S with input auto-detect disabled. |
 | `0x07[1:0]` | Set both bits to soft-mute, clear both to unmute. Preserve the other bits. |
 | `0x08` | Default `0x10` selects automute status on GPIO1 and DPLL lock on GPIO2. |
+| `0x0C[7:4]` | Set I²S DPLL bandwidth to 10 and verify readback. Preserve the DSD field. The first board lost lock at 48 kHz with the default setting of 5. |
 | `0x0E[7]` | Set for operating bias, clear to ramp outputs to ground. Default register value is `0x8A`. The ramp takes `4096 × 2^(n + 1) / MCLK` seconds, where `n = 0x0E[4:0]`. |
 | `0x0F–0x10` | Left and right attenuation. Start at `0x78` (−60 dB). Each step adds 0.5 dB of attenuation, from `0x00` (0 dB) to `0xFF` (−127.5 dB). |
 | `0x40` | Read-only status. `(value & 0x1C) == 0x10` identifies the DAC. Bit 0 is DPLL lock, bit 1 is automute status. |
