@@ -22,7 +22,7 @@ With a fresh CMake cache, `just build` produces a private bench image with all e
 | `MIZUNAGI_AMP_ENABLED` | Enable headphone output with a measured jack polarity and `MIZUNAGI_VBUS_RECOVERY_QUALIFIED=ON`. Defaults to `OFF`. |
 | `MIZUNAGI_VBUS_RECOVERY_QUALIFIED` | Set to `ON` after the assembled board passes the VBUS and amp recovery checks in the [qualification checklist](#hardware-qualification-pending). |
 | `MIZUNAGI_JACK_INSERTED` | Defaults to `HIGH`, measured on the first assembled board. Set `LOW` for a jack that closes on insertion. Confirm polarity on each board before enabling the amp. |
-| `MIZUNAGI_MAX_VOLUME_CODE` | Loudest permitted DAC attenuation code. The default `120` is −60 dB. |
+| `MIZUNAGI_MAX_VOLUME_CODE` | Minimum DAC attenuation code. The bench default `0` allows 0 dB. Set `120` for a −60 dB ceiling. |
 | `MIZUNAGI_USB_POWER_MA` | Measured maximum configured VBUS current in mA, rounded up in the descriptor. |
 | `MIZUNAGI_USB_CDC` | Add the CDC-ACM diagnostic console at both USB speeds. Defaults to `OFF`. |
 

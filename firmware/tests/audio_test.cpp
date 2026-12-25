@@ -64,6 +64,12 @@ void clock_test()
 
 void volume_test()
 {
+    Volume full_range(0);
+    assert(full_range.usb_maximum() == 0);
+    full_range.set_usb_volume(0);
+    assert(full_range.attenuation() == 0 && !full_range.step(true));
+    assert(full_range.startup_code() == startup_attenuation);
+
     Volume bench(120);
     assert(bench.attenuation() == 241 && bench.startup_code() == 241);
     assert(bench.usb_volume() == -241 * db_step);

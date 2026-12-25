@@ -8,7 +8,7 @@ set(MIZUNAGI_USB_VID "" CACHE STRING "Authorized USB vendor ID in hexadecimal")
 set(MIZUNAGI_USB_PID "" CACHE STRING "Authorized USB product ID in hexadecimal")
 set(MIZUNAGI_USB_POWER_MA 500 CACHE STRING "Maximum configured input current in milliamps")
 set(MIZUNAGI_RATE_MASK 0xff CACHE STRING "Rate mask, ordered from 44.1 to 384 kHz")
-set(MIZUNAGI_MAX_VOLUME_CODE 120 CACHE STRING "Measured maximum DAC volume (minimum attenuation register code)")
+set(MIZUNAGI_MAX_VOLUME_CODE 0 CACHE STRING "Maximum DAC volume (minimum attenuation register code)")
 
 if(MIZUNAGI_AMP_ENABLED AND NOT MIZUNAGI_VBUS_RECOVERY_QUALIFIED)
     message(FATAL_ERROR "Amp output requires MIZUNAGI_VBUS_RECOVERY_QUALIFIED=ON after bench verification.")
