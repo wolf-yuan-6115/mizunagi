@@ -41,13 +41,15 @@ Send one command per line over UART or USB using Enter. Replies go back to the p
 | `dac dump` | Address and value of each documented DAC register, one per line. |
 | `dac lock` | DPLL lock and measured sample rate calculated with the nominal 80 MHz DAC clock. |
 | `power status` | Sequencing phase and requested rail, MCLK, reset, and amp states. |
-| `usb status` | Bus speed, configuration, audio alternate setting, suspend state, and selected sample rate. |
+| `usb status` | Bus speed, configuration, audio alternate setting, suspend state, VBUS and selected sample rate. Counters since boot include VBUS edges, ignored startup dips, VBUS interruptions (`stops`), USB resets, resumes and LED errors. |
 | `audio stats` | PCM buffer fill, underruns, overruns, malformed packets, USB errors, and stream faults. |
 | `temp` | Factory-calibrated MCU die temperature in degrees Celsius. |
 | `log level debug` / `log level info` | Change log verbosity for both outputs until reboot. |
 | `reboot` | Disable the amp, complete audio power-down, and restart the MCU. |
 
 The DAC commands return `DAC off` at idle. For live DAC readings, start high-speed playback first. At full speed, the diagnostics are available and the DAC remains off.
+
+The firmware checks the DAC mute bits and both attenuation registers after writes. At info level it logs the DPLL bandwidth register, mute changes and attenuation codes 120, 60 and 0. On lock loss during playback, the error log reports GPIO2 and DAC status at shutdown. When a falling edge was captured, it also reports the audio PLL, SAI, FIFO, DMA and VBUS state at that edge.
 
 ### USB HID controls
 

@@ -5,7 +5,7 @@
 
 namespace mizunagi {
 
-enum class VbusEvent { unchanged, restored, interrupted };
+enum class VbusEvent { unchanged, restored, interrupted, ignored_dip };
 
 constexpr VbusEvent vbus_event(bool was_valid, bool valid, bool latched)
 {
@@ -31,9 +31,11 @@ public:
             low_since_.reset();
             return vbus_event(was_valid, valid, latched);
         }
-        if (valid) {
+        if (valid && low_since_) {
             low_since_.reset();
-        } else if (!low_since_) {
+            return VbusEvent::ignored_dip;
+        }
+        if (!valid && !low_since_) {
             low_since_ = now;
         }
         return VbusEvent::unchanged;

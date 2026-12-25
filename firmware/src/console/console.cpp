@@ -135,9 +135,14 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
     }
     case Command::usb_status: {
         const auto usb = usb_.state();
-        respond(terminal, "USB %s configuration=%u audio alt=%u suspended=%u VBUS=%s selected rate=%" PRIu32 " Hz",
-                usb.high_speed ? "480 Mbit/s" : "12 Mbit/s", unsigned(usb.configured),
-                unsigned(usb.streaming), unsigned(usb.suspended), on_off(usb.vbus), usb.rate);
+        // Keep all six 10-digit counters within the 160-byte reply, including prompt and CRLF.
+        respond(terminal, "USB %s cfg=%u alt=%u susp=%u VBUS=%s %" PRIu32 "Hz"
+                " edges=%" PRIu32 " ignored=%" PRIu32 " stops=%" PRIu32 " resets=%" PRIu32
+                " resumes=%" PRIu32 " LEDerr=%" PRIu32,
+                usb.high_speed ? "480M" : "12M", unsigned(usb.configured),
+                unsigned(usb.streaming), unsigned(usb.suspended), on_off(usb.vbus), usb.rate,
+                counters.vbus_edges, counters.ignored_dips, counters.vbus_interruptions,
+                counters.usb_resets, counters.usb_resumes, counters.led_errors);
         break;
     }
     case Command::audio_stats:

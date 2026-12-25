@@ -27,6 +27,10 @@ struct Counters {
     volatile std::uint32_t stream_faults{};
     volatile std::uint32_t usb_transfer_errors{};
     volatile std::uint32_t vbus_edges{};
+    volatile std::uint32_t ignored_dips{};
+    volatile std::uint32_t vbus_interruptions{};
+    volatile std::uint32_t usb_resets{};
+    volatile std::uint32_t usb_resumes{};
     volatile std::uint32_t led_errors{};
 };
 
@@ -64,6 +68,7 @@ public:
     void silence() override;
     bool locked() const override;
     std::uint32_t lock_sequence() const override;
+    void capture_lock_loss(std::uint32_t qualified_lock) override;
     bool data_ready() const override;
     void amp_off() override;
     AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) override;
@@ -85,6 +90,11 @@ public:
     bool read_diagnostic_dac(std::uint8_t address, std::uint8_t& value);
 
 private:
+    struct LockEdge {
+        std::uint32_t sequence, ms, sai, pll, dma;
+        bool vbus;
+    };
+
     bool jack_inserted() const;
     bool read_dac(std::uint8_t address, std::uint8_t& value);
     bool write_dac(std::uint8_t address, std::uint8_t value);
@@ -97,6 +107,7 @@ private:
     std::atomic<std::uint32_t> safety_generation_{};
     std::atomic<std::uint32_t> stop_sequence_{};
     std::atomic<std::uint32_t> lock_sequence_{};
+    std::optional<LockEdge> last_fall_;
     JackDetect jack_;
     std::atomic<bool> accepting_{};
     std::atomic<bool> primed_{};

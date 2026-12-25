@@ -1,4 +1,5 @@
 #include "board.hpp"
+#include "console/log.hpp"
 #include "controls/led.hpp"
 
 #include "clock_config.h"
@@ -253,12 +254,24 @@ bool Board::configure_dac()
         return false;
     }
     std::uint8_t value{};
-    return read_dac(bandwidth_register, value) && (value & i2s_mask) == i2s_bandwidth;
+    if (!read_dac(bandwidth_register, value) || (value & i2s_mask) != i2s_bandwidth) {
+        return false;
+    }
+    logging::write(logging::Level::info, "dac", "DPLL register 0x0C=0x%02X", unsigned(value));
+    return true;
 }
 
 bool Board::mute(bool enabled)
 {
-    return dac_update(0x07, 0x03, enabled ? 0x03 : 0);
+    const std::uint8_t bits = enabled ? 0x03 : 0;
+    std::uint8_t status{};
+    if (!dac_update(0x07, 0x03, bits) || !read_dac(0x07, status) || (status & 0x03) != bits) {
+        amp_off();
+        return false;
+    }
+    logging::write(logging::Level::info, "dac", "Soft mute %s, register 0x07=0x%02X",
+                   enabled ? "on" : "off", unsigned(status));
+    return true;
 }
 
 bool Board::bias_to_ground()
@@ -268,7 +281,17 @@ bool Board::bias_to_ground()
 
 bool Board::attenuation(std::uint8_t code)
 {
-    return write_dac(0x0f, code) && write_dac(0x10, code);
+    std::uint8_t left{}, right{};
+    if (!write_dac(0x0f, code) || !write_dac(0x10, code) ||
+        !read_dac(0x0f, left) || !read_dac(0x10, right) || left != code || right != code) {
+        amp_off();
+        return false;
+    }
+    // Verify each ramp step and log only the startup, -30 dB and unity settings.
+    if (code == 120 || code == 60 || code == 0) {
+        logging::write(logging::Level::info, "dac", "Attenuation L=%u R=%u", unsigned(left), unsigned(right));
+    }
+    return true;
 }
 
 bool Board::start_sai(const Rate& rate, std::uint32_t session)
@@ -302,6 +325,7 @@ bool Board::start_sai(const Rate& rate, std::uint32_t session)
     InterruptGuard guard;
     pcm.reset();
     block_frames_ = frames;
+    last_fall_.reset();
     missed_blocks_ = 0;
     primed_.store(false, std::memory_order_relaxed);
     active_session_.store(session, std::memory_order_relaxed);
@@ -438,10 +462,42 @@ void Board::jack_edge()
 
 void Board::lock_edge()
 {
-    lock_sequence_.fetch_add(1, std::memory_order_relaxed);
+    const auto sequence = lock_sequence_.fetch_add(1, std::memory_order_relaxed) + 1;
     // Any edge while the amp is requested invalidates the lock qualification.
     if (GPIO1->DR & amp_pin) {
         audio_error();
+    }
+    if (block_frames_ && !(GPIO1->PSR & lock_pin)) {
+        last_fall_ = LockEdge{sequence, milliseconds(), SAI1->TCSR, CCM_ANALOG->PLL_AUDIO, DMA0->ERR, vbus_valid()};
+    }
+}
+
+void Board::capture_lock_loss(std::uint32_t qualified_lock)
+{
+    std::optional<LockEdge> edge;
+    {
+        InterruptGuard guard;
+        // Discard edges from initial lock acquisition or a previous qualification.
+        const auto current = lock_sequence();
+        if (last_fall_ && current - last_fall_->sequence < current - qualified_lock) {
+            edge = last_fall_;
+        }
+    }
+    // Read the DAC before shutdown changes its clock and mute state.
+    std::uint8_t status{};
+    const bool ok = read_dac(0x40, status);
+    const auto elapsed = edge ? milliseconds() - edge->ms : 0;
+    const bool pin = (GPIO1->PSR & lock_pin) != 0;
+    logging::write(logging::Level::error, "lock", "GPIO2=%u status=%s0x%02X edge=%u elapsed=%lu ms",
+                   unsigned(pin), ok ? "" : "read-error ", unsigned(status), unsigned(edge.has_value()),
+                   static_cast<unsigned long>(elapsed));
+    if (edge) {
+        logging::write(logging::Level::error, "lock", "PLL=%u SAI=%u FIFOerr=%u syncErr=%u DMAerr=%u VBUS=%u",
+                       unsigned(bool(edge->pll & CCM_ANALOG_PLL_AUDIO_LOCK_MASK)),
+                       unsigned(bool(edge->sai & I2S_TCSR_TE_MASK)),
+                       unsigned(bool(edge->sai & I2S_TCSR_FEF_MASK)),
+                       unsigned(bool(edge->sai & I2S_TCSR_SEF_MASK)),
+                       unsigned(bool(edge->dma & (1u << audio_channel))), unsigned(edge->vbus));
     }
 }
 

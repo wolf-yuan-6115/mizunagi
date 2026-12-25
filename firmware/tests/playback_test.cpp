@@ -26,6 +26,11 @@ public:
     void silence() override {}
     bool locked() const override { return lock; }
     std::uint32_t lock_sequence() const override { return lock_edges; }
+    void capture_lock_loss(std::uint32_t) override
+    {
+        assert(!amp && !muted && running_rate);
+        ++lock_captures;
+    }
     bool data_ready() const override { return prefilled; }
     void amp_off() override { amp = false; }
     AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) override
@@ -47,6 +52,7 @@ public:
 
     std::vector<unsigned> events;
     unsigned running_rate{}, bias_commands{}, lock_edges{}, last_attenuation{}, amp_attempts{}, amp_interlock{};
+    unsigned lock_captures{};
     bool amp{}, flap_at_enable{}, muted{true}, lock{true}, identified{true}, prefilled{true};
 };
 
@@ -204,6 +210,31 @@ void fault_and_bench_test()
     assert(!hw.amp && hw.running_rate == 48000 && !hw.muted && hw.last_attenuation == 160);
 }
 
+void lock_capture_test()
+{
+    for (bool forced : {false, true}) {
+        Volume volume(120);
+        FakeBoard hw;
+        Playback playback(hw, volume, true);
+        PlaybackRequest request{find_rate(48000), 1, 0, 0, true};
+        for (unsigned ms = 0; ms < 210; ++ms) {
+            playback.service(ms, request);
+        }
+        assert(hw.amp && !hw.muted && hw.lock_captures == 0);
+        if (forced) {
+            // The IRQ dropped the amp and lock returned before the next service.
+            hw.amp_off();
+            hw.lock_edges += 2;
+            ++request.stop_sequence;
+        } else {
+            hw.lock = false;
+        }
+        playback.service(210, request);
+        playback.service(211, request);
+        assert(hw.lock_captures == 1 && !hw.amp && hw.muted);
+    }
+}
+
 void console_shutdown_test()
 {
     Volume volume(120);
@@ -244,6 +275,7 @@ void test_playback()
     playback_test();
     late_pcm_test();
     amp_interlock_test();
+    lock_capture_test();
     cold_restart_wrap_test();
     fault_and_bench_test();
     console_shutdown_test();

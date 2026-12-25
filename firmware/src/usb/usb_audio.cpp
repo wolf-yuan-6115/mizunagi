@@ -139,7 +139,12 @@ void UsbAudio::apply_vbus(bool valid, bool latched)
 {
     const bool starting = board_.converter_starting() && configured_ && alternate_ && !suspended_ && !resetting_;
     const auto event = vbus_filter_.sample(Board::milliseconds(), starting, vbus_, valid, latched);
+    if (event == VbusEvent::ignored_dip) {
+        counters.ignored_dips = counters.ignored_dips + 1;
+        return;
+    }
     if (event == VbusEvent::interrupted) {
+        counters.vbus_interruptions = counters.vbus_interruptions + 1;
         board_.unsafe_stop();
         display_interrupted_ = true;
 #if MIZUNAGI_USB_CDC
@@ -205,6 +210,7 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
 {
     switch (event) {
     case kUSB_DeviceEventBusReset: {
+        counters.usb_resets = counters.usb_resets + 1;
         board_.unsafe_stop();
 #if MIZUNAGI_USB_CDC
         cdc_.bus_reset();
@@ -232,6 +238,7 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
         }
         break;
     case kUSB_DeviceEventResume:
+        counters.usb_resumes = counters.usb_resumes + 1;
         suspended_ = false;
         display_interrupted_ = true;
         arm_vbus_latch();

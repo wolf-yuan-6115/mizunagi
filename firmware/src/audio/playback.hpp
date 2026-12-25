@@ -21,6 +21,7 @@ public:
     virtual void silence() = 0;
     virtual bool locked() const = 0;
     virtual std::uint32_t lock_sequence() const = 0;
+    virtual void capture_lock_loss(std::uint32_t qualified_lock) = 0;
     virtual bool data_ready() const = 0;
     virtual void amp_off() = 0;
     virtual AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) = 0;

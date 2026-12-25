@@ -50,6 +50,10 @@ void Playback::request_shutdown()
 void Playback::begin_shutdown(std::uint32_t now)
 {
     hw_.amp_off();
+    // A lock IRQ can force shutdown before the running state sees the loss.
+    if (state_ == State::running && !qualified_lock_present()) {
+        hw_.capture_lock_loss(lock_sequence_);
+    }
     if (dac_ready_) {
         hw_.mute(true);
     }
@@ -120,7 +124,7 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
 
     if (state_ >= State::avdd_wait && state_ <= State::warm_wait && (force_stop || !wanted)) {
         // An ordinary alt-0 stop can soft-mute before cutting the amp request.
-        if (!force_stop && dac_ready_ && state_ == State::running) {
+        if (!force_stop && dac_ready_ && state_ == State::running && qualified_lock_present()) {
             hw_.mute(true);
         }
         begin_shutdown(now);
