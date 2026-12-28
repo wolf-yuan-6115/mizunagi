@@ -12,6 +12,7 @@ useGLTF.preload(MODEL, false)
 // LED row and lid from case/builder/build_case.py, in mm.
 const LED_X = -24.164
 const LED_PITCH = 4.196
+const LED_MIDDLE = LED_X + ((LEDS - 1) / 2) * LED_PITCH
 const LED_Z = -22.075
 const LID = 9.95 // Top of the lid between the ripples, which rise 1 mm
 const DESK = -4.4
@@ -32,9 +33,10 @@ const light = /* glsl */ `
     return sum;
   }
 
-  /** The light guide blends its LEDs into one strip. */
+  /** The light guide blends its LEDs into one strip and carries them outward, up to the first ripple at both ends. */
   vec3 strip(float x) {
     vec3 sum = vec3(0.0);
+    x = ${LED_MIDDLE.toFixed(3)} + (x - ${LED_MIDDLE.toFixed(3)}) / 1.1;
     for (int i = 0; i < ${LEDS}; i++) {
       float along = (x - ${LED_X.toFixed(3)} - float(i) * ${LED_PITCH.toFixed(3)}) / 4.2;
       sum += leds[i] * exp(-along * along) * 0.56;
@@ -57,9 +59,11 @@ function lightResin(material: MeshStandardMaterial) {
         `#include <emissivemap_fragment>
         float across = abs(vCase.z - ${LED_Z.toFixed(3)});
         float below = max(0.0, ${LID.toFixed(2)} - vCase.y);
-        // Crests stand out of the lid and catch more of the light than the valleys.
+        // The flat skin around the strip is bright. Beyond it, crests catch more of the light than valleys.
         float crest = smoothstep(0.0, 0.9, vCase.y - ${LID.toFixed(2)});
-        vec3 glow = spread(vCase.x, length(vec2(across, below))) * mix(0.42, 1.0, crest);
+        vec3 glow = spread(vCase.x, length(vec2(across, below))) * mix(mix(0.95, 0.42, smoothstep(3.0, 6.5, across)), 1.0, crest);
+        // One channel must not clip before the others, or the color shifts.
+        glow /= max(1.0, length(glow));
         // The strip covers the glow as far as its LEDs are on, which keeps its brightness even where colors meet.
         vec3 bar = strip(vCase.x);
         float level = length(bar);
@@ -122,7 +126,7 @@ export function Case({ mizunagi }: { mizunagi: Mizunagi }) {
   return (
     <>
       <primitive object={scene} />
-      <mesh material={spill} rotation-x={-Math.PI / 2} position={[LED_X + 18.9, DESK + 0.05, LED_Z]}>
+      <mesh material={spill} rotation-x={-Math.PI / 2} position={[LED_MIDDLE, DESK + 0.05, LED_Z]}>
         <planeGeometry args={[110, 80]} />
       </mesh>
     </>
