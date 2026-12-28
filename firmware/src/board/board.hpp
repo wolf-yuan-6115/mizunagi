@@ -96,6 +96,7 @@ private:
     };
 
     bool jack_inserted() const;
+    bool refill(std::span<StereoFrame> block);
     bool read_dac(std::uint8_t address, std::uint8_t& value);
     bool write_dac(std::uint8_t address, std::uint8_t value);
     bool dac_update(std::uint8_t address, std::uint8_t mask, std::uint8_t value);

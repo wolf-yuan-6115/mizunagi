@@ -95,7 +95,7 @@ bool UsbAudio::start()
         return false;
     }
     arm_vbus_latch();
-    NVIC_SetPriority(USB_OTG1_IRQn, 3);
+    NVIC_SetPriority(USB_OTG1_IRQn, 2);
     NVIC_EnableIRQ(USB_OTG1_IRQn);
     return USB_DeviceRun(handle_) == kStatus_USB_Success;
 }

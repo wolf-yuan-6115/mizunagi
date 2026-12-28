@@ -39,6 +39,43 @@ void ring_test()
     assert(ring.size() == 0 && ring.read(output) == 0);
 }
 
+void packet_to_block_test()
+{
+    PcmRing ring;
+    std::array<StereoFrame, max_packet_bytes / sizeof(StereoFrame)> packet;
+    std::array<StereoFrame, max_block_frames> output;
+    for (const auto& rate : rates) {
+        ring.reset();
+        auto block = std::span{output}.first(rate.block_frames());
+        int sent = 0;
+        int received = 0;
+        unsigned phase = 0;
+        // Vary packet sizes and cross the ring boundary with both cursors.
+        for (unsigned i = 0; i < 2400; ++i) {
+            phase += rate.hz;
+            auto frames = std::span{packet}.first(phase / 8000);
+            phase %= 8000;
+            for (auto& frame : frames) {
+                frame = {sent, ~sent};
+                ++sent;
+            }
+            assert(ring.write(std::as_bytes(frames)));
+            if (ring.size() >= block.size()) {
+                assert(ring.read(block) == block.size());
+                for (const auto& frame : block) {
+                    assert(frame.left == received && frame.right == ~received);
+                    ++received;
+                }
+            }
+        }
+        assert(ring.size() == static_cast<unsigned>(sent - received));
+        assert(ring.read(block) == static_cast<unsigned>(sent - received));
+        for (const auto& frame : block.subspan(sent - received)) {
+            assert(frame.left == 0 && frame.right == 0);
+        }
+    }
+}
+
 void buffering_test()
 {
     assert(PcmRing::capacity == 4096);
@@ -155,6 +192,7 @@ void stereo_peak_test()
 void test_audio()
 {
     ring_test();
+    packet_to_block_test();
     buffering_test();
     clock_test();
     volume_test();

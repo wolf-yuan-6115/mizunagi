@@ -50,12 +50,11 @@ bool PcmRing::write(std::span<const std::byte> packet)
         return false;
     }
 
-    const unsigned index = write & (capacity - 1);
-    const unsigned first = std::min(count, capacity - index);
-    std::memcpy(&frames_[index], packet.data(), first * sizeof(StereoFrame));
-    if (first != count) {
-        std::memcpy(frames_.data(), packet.data() + first * sizeof(StereoFrame),
-                    (count - first) * sizeof(StereoFrame));
+    // Fixed-size copies inline as word transfers. The nano libc variable-size
+    // memcpy copies byte by byte, which is costly in non-cacheable OCRAM.
+    for (unsigned i = 0; i < count; ++i) {
+        std::memcpy(&frames_[(write + i) & (capacity - 1)], packet.data() + i * sizeof(StereoFrame),
+                    sizeof(StereoFrame));
     }
     write_.store(write + count, std::memory_order_release);
     return true;
@@ -66,13 +65,9 @@ unsigned PcmRing::read(std::span<StereoFrame> output)
     const unsigned read = read_.load(std::memory_order_relaxed);
     const unsigned write = write_.load(std::memory_order_acquire);
     const unsigned count = std::min<unsigned>(output.size(), write - read);
-    const unsigned index = read & (capacity - 1);
-    const unsigned first = std::min(count, capacity - index);
-    if (first != 0) {
-        std::memcpy(output.data(), &frames_[index], first * sizeof(StereoFrame));
-    }
-    if (first != count) {
-        std::memcpy(output.data() + first, frames_.data(), (count - first) * sizeof(StereoFrame));
+    // Keep the entire block owned by the reader until the copy is complete.
+    for (unsigned i = 0; i < count; ++i) {
+        output[i] = frames_[(read + i) & (capacity - 1)];
     }
     read_.store(read + count, std::memory_order_release);
     std::ranges::fill(output.subspan(count), StereoFrame{});

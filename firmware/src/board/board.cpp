@@ -130,7 +130,8 @@ void Board::initialize()
     EDMA_Init(DMA0, &dma_config);
     DMAMUX_Init(DMAMUX);
     DMAMUX_SetSource(DMAMUX, audio_channel, kDmaRequestMuxSai1Tx);
-    NVIC_SetPriority(DMA15_IRQn, 2);
+    // USB OUT has 125 us to rearm. A ping-pong refill has a full millisecond.
+    NVIC_SetPriority(DMA15_IRQn, 3);
     NVIC_EnableIRQ(DMA15_IRQn);
     NVIC_SetPriority(DMA_ERROR_IRQn, 1);
     NVIC_EnableIRQ(DMA_ERROR_IRQn);
@@ -431,20 +432,36 @@ void Board::audio_dma_complete()
         static_cast<std::uint32_t>(DMA0->TCD[audio_channel].DLAST_SGA) ==
             reinterpret_cast<std::uintptr_t>(&audio_tcds[1]) ? 1 : 0;
     auto block = std::span{pcm_blocks[finished]}.first(block_frames_);
-    if (!accepting_.load(std::memory_order_acquire) || (!data_ready() && pcm.size() < prefill_frames_)) {
+    if (!refill(block)) {
         std::ranges::fill(block, StereoFrame{});
-    } else {
-        primed_.store(true, std::memory_order_release);
-        if (pcm.read(block) != block.size()) {
-            counters.underrun_blocks = counters.underrun_blocks + 1;
-            if (++missed_blocks_ >= 2) {
-                audio_error();
-            }
-        } else {
-            missed_blocks_ = 0;
-        }
     }
     __DSB();
+}
+
+bool Board::refill(std::span<StereoFrame> block)
+{
+    if (!accepting_.load(std::memory_order_acquire) || (!data_ready() && pcm.size() < prefill_frames_)) {
+        return false;
+    }
+    const auto copied = pcm.read(block);
+
+    // USB or a safety interrupt may have stopped this stream mid-copy.
+    // Serialize just the ready/fault decision with silence().
+    InterruptGuard guard;
+    if (!accepting_.load(std::memory_order_acquire)) {
+        return false;
+    }
+    if (copied == block_frames_) {
+        missed_blocks_ = 0;
+        primed_.store(true, std::memory_order_release);
+        return true;
+    }
+    counters.underrun_blocks = counters.underrun_blocks + 1;
+    if (++missed_blocks_ >= 2) {
+        audio_error();
+        return false;
+    }
+    return true;
 }
 
 void Board::audio_error()
