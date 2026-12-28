@@ -70,6 +70,7 @@ describe('reading', () => {
     expect(first('Filter  1: ON  PK       Fc   1.250 Hz   Gain  -3,5 dB  Q  2,00')).toMatchObject({ hz: 1250, gain: -3.5, q: 2 })
     expect(first('Filter 1: ON PK Fc 50.0 Hz Gain -3 dB Q 2').hz).toBe(50)
     expect(first('Filter: ON PEQ Fc 100 Hz Gain 1.0 dB BW Oct 1').q).toBe(1.41)
+    expect(first('Filter: ON PK Fc 68 Hz Gain -4.9 dB BW 1.89 oct').q).toBe(0.71)
   })
 
   it('leaves the preamp automatic when the text has none, and adds up several', () => {

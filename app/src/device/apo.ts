@@ -46,6 +46,7 @@ const FREQUENCY = new RegExp(`\\sFc\\s*${NUMBER}\\s*Hz`, 'i')
 const GAIN = new RegExp(`\\sGain\\s*${NUMBER}\\s*dB`, 'i')
 const Q = new RegExp(`\\sQ\\s*${NUMBER}`, 'i')
 const WIDTH = new RegExp(`\\sBW\\s+Oct\\s*${NUMBER}`, 'i')
+const WIDTH_FIRST = new RegExp(`\\sBW\\s*${NUMBER}\\s*Oct`, 'i') // Other tools write this. Equalizer APO does not read it.
 const SLOPE = new RegExp(`^\\s*${NUMBER}\\s*dB`, 'i')
 const PREAMP = new RegExp(`^\\s*${NUMBER}\\s*dB`, 'i')
 
@@ -85,7 +86,7 @@ function parseBand(code: string, rest: string, enabled: boolean): Band | null {
     if (slope && !code.endsWith('C')) hz *= 10 ** (((type === 'lowShelf' ? 1 : -1) * Math.abs(gain)) / 80 / slope)
     q = slope ?? 0.9
   } else {
-    const octaves = find(rest, WIDTH)
+    const octaves = find(rest, WIDTH) ?? find(rest, WIDTH_FIRST)
     if (octaves) q = 1 / (2 * Math.sinh((Math.LN2 / 2) * octaves))
     if (!q && type === 'peak') return null
     q ||= type === 'notch' ? 30 : Math.SQRT1_2
