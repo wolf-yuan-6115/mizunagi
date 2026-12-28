@@ -41,7 +41,7 @@ private:
 
 inline constexpr unsigned led_count = 10;
 inline constexpr unsigned led_words = led_count * 24 * 5;
-inline constexpr unsigned led_refresh_ms = 34;
+inline constexpr unsigned led_refresh_ms = 17;
 
 struct Rgb {
     std::uint8_t red{};

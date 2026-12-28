@@ -64,15 +64,21 @@ LedFrame mix(const LedFrame& from, const LedFrame& to, unsigned elapsed, unsigne
     return result;
 }
 
-LedFrame bar(unsigned percent, Rgb color)
+LedFrame bar(unsigned percent, LedFrame frame)
 {
-    LedFrame frame;
     for (auto& pixel : frame) {
         const auto level = std::min(percent, percent_per_led);
-        pixel = mix(Rgb{}, color, level, percent_per_led);
+        pixel = mix(Rgb{}, pixel, level, percent_per_led);
         percent -= level;
     }
     return frame;
+}
+
+LedFrame bar(unsigned percent, Rgb color)
+{
+    LedFrame frame;
+    frame.fill(color);
+    return bar(percent, frame);
 }
 
 LedFrame blink_bar(std::uint32_t elapsed, unsigned percent, Rgb color)
@@ -101,13 +107,10 @@ LedFrame meter(std::uint32_t peak)
         return result;
     }();
     const auto percent = std::ranges::upper_bound(thresholds, peak) - thresholds.begin();
-    constexpr Rgb yellow{brightness, 34, 0};
-    auto frame = bar(percent, green);
-    for (unsigned i = 6; i < led_count; ++i) {
-        const auto level = frame[i].green;
-        frame[i] = mix(Rgb{}, i < 9 ? yellow : red, level, brightness);
-    }
-    return frame;
+    constexpr Rgb teal{0, 45, 26};
+    constexpr LedFrame sea_glass{teal, teal, teal, teal, teal, teal,
+                                 Rgb{2, 47, 34}, Rgb{6, 48, 43}, Rgb{16, 49, 51}, Rgb{32, 51, 51}};
+    return bar(percent, sea_glass);
 }
 
 LedFrame boot_sweep(unsigned elapsed)

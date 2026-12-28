@@ -14,11 +14,14 @@ it('uses the cubic scale from the firmware', () => {
   expect(volumePercent(0)).toBe(100)
 })
 
-it('colors the meter green, yellow and red', () => {
-  const leds = new LedBar().update(0, playing, 0)
-  expect(leds[5]).toEqual([0, 1, 0])
-  expect(leds[6]).toEqual([1, 34 / 51, 0])
-  expect(leds[9]).toEqual([1, 0, 0])
+it('matches the Sea glass palette and clears peaks on the next reading', () => {
+  const bar = new LedBar()
+  const leds = bar.update(0, playing, 0)
+  const teal = [0, 45, 26]
+  expect(leds.map((led) => led.map((channel) => Math.round(channel * 51)))).toEqual([
+    teal, teal, teal, teal, teal, teal, [2, 47, 34], [6, 48, 43], [16, 49, 51], [32, 51, 51],
+  ])
+  expect(lit(bar.update(34, playing, -60))).toBe(1)
 })
 
 it('shows the volume for 1.5 seconds after it changes', () => {

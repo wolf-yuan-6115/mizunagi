@@ -204,22 +204,22 @@ void stereo_peak_test()
     constexpr std::array left{StereoFrame{-400, 0}};
     constexpr std::array right{StereoFrame{0, 600}};
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample(17, led_refresh_ms) == 0);
-    assert(peak.sample(18, led_refresh_ms) == 400);
+    assert(peak.sample(0, led_refresh_ms) == 0);
+    assert(peak.sample(1, led_refresh_ms) == 400);
     peak.add(std::as_bytes(std::span{right}));
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample(52, led_refresh_ms) == 600);
+    assert(peak.sample(18, led_refresh_ms) == 600);
     constexpr std::array opposite{StereoFrame{12345, -12345}};
     peak.add(std::as_bytes(std::span{opposite}));
-    assert(peak.sample(86, led_refresh_ms) == 12345);
+    assert(peak.sample(35, led_refresh_ms) == 12345);
     constexpr std::array full{StereoFrame{std::numeric_limits<std::int32_t>::max(),
                                           std::numeric_limits<std::int32_t>::min()}};
     peak.add(std::as_bytes(std::span{full}));
-    assert(peak.sample(120, led_refresh_ms) == 0x80000000u);
-    assert(peak.sample(154, led_refresh_ms) == 0);
+    assert(peak.sample(52, led_refresh_ms) == 0x80000000u);
+    assert(peak.sample(69, led_refresh_ms) == 0);
     peak.add(std::as_bytes(std::span{full}));
     peak.reset();
-    assert(peak.sample(155, led_refresh_ms) == 0);
+    assert(peak.sample(70, led_refresh_ms) == 0);
 }
 
 } // namespace
