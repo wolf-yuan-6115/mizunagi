@@ -7,17 +7,7 @@
 #include <atomic>
 #include <span>
 
-namespace mizunagi {
-class Board;
-class Console;
-class UsbAudio;
-} // namespace mizunagi
-
 namespace mizunagi::hid {
-
-// Foreground only. The USB interrupt submits feature reports through Mailbox.
-void initialize(Word rate);
-void service(UsbAudio& usb, Board& board, Console& console);
 
 inline constexpr std::uint8_t in_endpoint = 0x86;
 inline constexpr std::uint8_t interface_string = 5;
@@ -78,7 +68,6 @@ constexpr Request request(unsigned type, unsigned code, unsigned value, unsigned
     return Request::invalid;
 }
 
-// Reset requests can arrive from the USB interrupt or the serial console.
 class Commands {
 public:
     bool accept(std::span<const std::uint8_t> report);

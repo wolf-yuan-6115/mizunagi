@@ -68,7 +68,7 @@ The firmware checks the DAC mute bits and both attenuation registers after write
 
 ### USB HID controls
 
-**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. The [report definitions](src/usb/protocol.hpp) and [command dispatcher](src/usb/usb_hid.cpp) describe the revision 1 protocol. Diagnostics remain available with CDC disabled. For reboot or downloader entry, send the two-byte Feature report below.
+**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. The [report definitions](src/usb/protocol.hpp) and [command dispatcher](src/usb/control.cpp) describe the revision 1 protocol. Diagnostics remain available with CDC disabled. For reboot or downloader entry, send the two-byte Feature report below.
 
 | Feature report bytes | Action |
 | --- | --- |
