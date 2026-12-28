@@ -6,7 +6,29 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 option(MIZUNAGI_USB_CDC "Expose the USB CDC-ACM diagnostic console" OFF)
 
+set(sdk "${CMAKE_CURRENT_SOURCE_DIR}/.deps/sdk/mcuxsdk" CACHE PATH "Pinned MCUXpresso SDK")
+set(cmsis "${sdk}/arch/arm/CMSIS")
+set(dsp "${cmsis}/DSP")
+if(NOT EXISTS "${dsp}/Include/arm_const_structs.h")
+    message(FATAL_ERROR "Run just bootstrap to fetch the pinned CMSIS-DSP sources.")
+endif()
+
+# Use the same scalar FFT implementation in host tests and on Cortex-M7.
+# Section GC leaves just the 256-point tables in the final image.
+add_library(spectrum_fft STATIC
+    "${dsp}/Source/CommonTables/arm_common_tables.c"
+    "${dsp}/Source/CommonTables/arm_const_structs.c"
+    "${dsp}/Source/TransformFunctions/arm_bitreversal2.c"
+    "${dsp}/Source/TransformFunctions/arm_cfft_f32.c"
+    "${dsp}/Source/TransformFunctions/arm_cfft_radix8_f32.c"
+)
+target_include_directories(spectrum_fft SYSTEM PUBLIC "${dsp}/Include" "${cmsis}/Core/Include"
+                                           PRIVATE "${dsp}/PrivateInclude")
+target_compile_options(spectrum_fft PRIVATE -O3 -fno-strict-aliasing -ffunction-sections -fdata-sections)
+
 if(NOT CMAKE_CROSSCOMPILING)
+    # CMSIS-DSP's portable GCC headers omit Arm-only intrinsics in this mode.
+    target_compile_definitions(spectrum_fft PUBLIC __GNUC_PYTHON__)
     enable_testing()
     add_executable(mizunagi_tests
         tests/main.cpp
@@ -33,6 +55,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         src/usb/streams.cpp
         src/audio/playback.cpp
     )
+    target_link_libraries(mizunagi_tests PRIVATE spectrum_fft)
     target_include_directories(mizunagi_tests PRIVATE src)
     target_compile_definitions(mizunagi_tests PRIVATE MIZUNAGI_USB_CDC=$<BOOL:${MIZUNAGI_USB_CDC}>)
     target_compile_options(mizunagi_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
@@ -40,7 +63,6 @@ if(NOT CMAKE_CROSSCOMPILING)
     return()
 endif()
 
-set(sdk "${CMAKE_CURRENT_SOURCE_DIR}/.deps/sdk/mcuxsdk" CACHE PATH "Pinned MCUXpresso SDK")
 set(rt "${sdk}/devices/RT/RT1010")
 set(chip "${rt}/MIMXRT1011")
 set(evk "${sdk}/examples/_boards/evkmimxrt1010")
@@ -104,6 +126,7 @@ add_executable(mizunagi.elf
     "${sdk}/components/lists/fsl_component_generic_list.c"
     "${sdk}/devices/RT/RT1050/MIMXRT1052/xip/fsl_flexspi_nor_boot.c"
 )
+target_link_libraries(mizunagi.elf PRIVATE spectrum_fft)
 if(MIZUNAGI_USB_CDC)
     target_sources(mizunagi.elf PRIVATE src/usb/usb_cdc.cpp)
 endif()

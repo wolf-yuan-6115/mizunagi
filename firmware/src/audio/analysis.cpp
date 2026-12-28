@@ -1,4 +1,6 @@
 #include "analysis.hpp"
+#include "arm_const_structs.h"
+
 #include <cmath>
 
 namespace mizunagi::analysis {
@@ -6,23 +8,30 @@ Analyzer analyzer;
 namespace {
 constexpr unsigned n = 256, octaves = 9;
 constexpr float pi = 3.14159265359f;
-struct Pair {
-    float l, r;
-};
 __attribute__((section(".dma"))) Pair history[octaves][n];
-Pair scratch[n], rotation[n / 2];
+alignas(8) float scratch[2 * n];
 float window[n];
 unsigned positions[octaves], first;
 struct Range {
     Byte octave, begin, end;
 } ranges[spectrum_bands];
 
-// Symmetric half-band FIR. Even offsets except the centre vanish. The last
-// conversion into the 44.1/48 kHz octave has the narrowest transition.
-template <unsigned centre> struct HalfBand {
-    float coefficients[(centre + 1) / 2];
+// Half-band polyphase decimator. For each odd input, the even phase
+// contributes exactly one delayed sample. Mirror only the odd phase so
+// every symmetric tap pair can use fixed offsets without wrapping.
+template <unsigned half> struct HalfBand {
+    static constexpr unsigned width = 2 * half;
+    float coefficients[half];
+
+    struct Delay {
+        Pair even[width], odd[2 * width];
+        unsigned pos;
+        bool second;
+    };
+
     void initialize()
     {
+        constexpr unsigned centre = width - 1;
         float sum = 0;
         for (unsigned i = 1; i <= centre; i += 2) {
             float angle = pi * i / centre;
@@ -33,30 +42,37 @@ template <unsigned centre> struct HalfBand {
         for (auto& v : coefficients)
             v *= .25f / sum;
     }
-    template <unsigned length> bool step(Pair (&ring)[length], unsigned& index, Pair& x) const
+
+    bool step(Delay& delay, Pair& x) const
     {
-        static_assert(length > 2 * centre && !(length & (length - 1)));
-        const auto current = index++;
-        ring[current & (length - 1)] = x;
-        if (!(current & 1))
+        const unsigned pos = delay.pos;
+        delay.second = !delay.second;
+        if (delay.second) {
+            delay.even[pos] = x;
             return false;
-        const unsigned mid = current - centre;
-        auto y = ring[mid & (length - 1)];
-        y.l *= .5f;
-        y.r *= .5f;
-        for (unsigned i = 1; i <= centre; i += 2) {
-            const auto a = ring[(mid - i) & (length - 1)], b = ring[(mid + i) & (length - 1)];
-            y.l += (a.l + b.l) * coefficients[i / 2];
-            y.r += (a.r + b.r) * coefficients[i / 2];
+        }
+        delay.odd[pos] = delay.odd[pos + width] = x;
+        delay.pos = pos + 1 == width ? 0 : pos + 1;
+
+        const auto mid = delay.even[(pos + half + 1) % width];
+        const auto* samples = delay.odd + pos + 1;
+        Pair y{mid.l * .5f, mid.r * .5f};
+        for (unsigned i = 0; i < half; ++i) {
+            const auto a = samples[half - 1 - i], b = samples[half + i];
+            y.l += (a.l + b.l) * coefficients[i];
+            y.r += (a.r + b.r) * coefficients[i];
         }
         x = y;
         return true;
     }
 };
-HalfBand<15> narrow;
-HalfBand<47> wide;
-Pair regular[11][32], final_stage[128];
-unsigned indices[11];
+
+// Keep the original 31 taps for each octave and 95 taps for the final
+// decimation into the 44.1/48 kHz octave (narrowest transition).
+HalfBand<8> narrow;
+HalfBand<24> wide;
+HalfBand<8>::Delay regular[11];
+HalfBand<24>::Delay final_stage;
 
 Byte level(float power)
 {
@@ -65,22 +81,6 @@ Byte level(float power)
     return static_cast<Byte>(std::min(240.f, 240.5f + 20 * std::log10(power)));
 }
 
-void fft()
-{
-    // Transform L+iR once. Adding the power in mirrored bins cancels the
-    // cross terms even for perfectly anti-correlated stereo.
-    for (unsigned step = 1; step < n; step *= 2) {
-        for (unsigned base = 0; base < n; base += 2 * step) {
-            for (unsigned k = 0; k < step; ++k) {
-                const auto w = rotation[k * (n / 2) / step];
-                const auto a = scratch[base + k], b = scratch[base + k + step];
-                const float l = w.l * b.l - w.r * b.r, r = w.l * b.r + w.r * b.l;
-                scratch[base + k] = {a.l + l, a.r + r};
-                scratch[base + k + step] = {a.l - l, a.r - r};
-            }
-        }
-    }
-}
 } // namespace
 
 bool Analyzer::Timer::due(Word now, Word& missed)
@@ -152,22 +152,17 @@ void Analyzer::reset_spectrum(Word rate)
     fill_ = 0;
     dropped_ = capture.drops();
     received_ = false;
-    std::ranges::fill(indices, 0);
     std::ranges::fill(positions, 0);
-    for (auto& block : regular)
-        std::ranges::fill(block, Pair{});
-    std::ranges::fill(final_stage, Pair{});
+    for (auto& delay : regular)
+        delay = {};
+    final_stage = {};
     for (auto& block : history)
         std::ranges::fill(block, Pair{});
-    if (!rotation[0].l) {
+    if (!window[n / 2]) {
         wide.initialize();
         narrow.initialize();
-        for (unsigned i = 0; i < n; ++i) {
-            const float phase = 2 * pi * i / n;
-            if (i < n / 2)
-                rotation[i] = {std::cos(phase), -std::sin(phase)};
-            window[i] = .5f - .5f * std::cos(phase);
-        }
+        for (unsigned i = 0; i < n; ++i)
+            window[i] = .5f - .5f * std::cos(2 * pi * i / n);
     }
     float edge = 20;
     for (unsigned i = 0; i < spectrum_bands; ++i) {
@@ -184,7 +179,7 @@ void Analyzer::reset_spectrum(Word rate)
 void Analyzer::ingest(const Block& block)
 {
     for (unsigned i = 0; i < block.count; ++i) {
-        Pair value{block.pcm[i].left * 0x1p-31f, block.pcm[i].right * 0x1p-31f};
+        Pair value = block.pcm[i];
         for (unsigned stage = 0;; ++stage) {
             if (stage >= first) {
                 unsigned o = stage - first;
@@ -196,9 +191,9 @@ void Analyzer::ingest(const Block& block)
                 }
             }
             if (stage + 1 == first) {
-                if (!wide.step(final_stage, indices[stage], value))
+                if (!wide.step(final_stage, value))
                     break;
-            } else if (!narrow.step(regular[stage], indices[stage], value))
+            } else if (!narrow.step(regular[stage], value))
                 break;
         }
     }
@@ -206,26 +201,26 @@ void Analyzer::ingest(const Block& block)
 
 void Analyzer::transform(unsigned o)
 {
-    unsigned reverse = 0;
+    // Pack L+iR. Summing mirrored bin powers cancels the cross terms
+    // even when the stereo channels have opposite polarity.
+    static_assert(n == 256);
     for (unsigned i = 0; i < n; ++i) {
-        auto x = history[o][(positions[o] + i) & (n - 1)];
-        scratch[reverse] = {x.l * window[i], x.r * window[i]};
-        unsigned bit = n / 2;
-        while (bit && (reverse & bit)) {
-            reverse ^= bit;
-            bit >>= 1;
-        }
-        reverse ^= bit;
+        const auto x = history[o][(positions[o] + i) & (n - 1)];
+        scratch[2 * i] = x.l * window[i];
+        scratch[2 * i + 1] = x.r * window[i];
     }
-    fft();
-    auto norm = [](Pair x) { return x.l * x.l + x.r * x.r; };
+    arm_cfft_f32(&arm_cfft_sR_f32_len256, scratch, 0, 1);
+    auto norm = [](unsigned k) {
+        const auto re = scratch[2 * k], im = scratch[2 * k + 1];
+        return re * re + im * im;
+    };
     for (unsigned i = 0; i < spectrum_bands; ++i) {
         const auto range = ranges[i];
         if (range.octave != o)
             continue;
         float power = 0;
         for (unsigned k = range.begin; k < range.end; ++k)
-            power += norm(scratch[k]) + norm(scratch[n - k]);
+            power += norm(k) + norm(n - k);
         // Parseval, mean of two channels, periodic Hann mean-square 3/8.
         levels_[i] = level(power * (4.f / (3 * n * n)));
     }

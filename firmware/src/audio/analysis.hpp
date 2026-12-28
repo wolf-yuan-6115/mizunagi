@@ -13,8 +13,11 @@ struct Statistics {
     float squares[2]{}, peaks[2]{};
     Byte clips{};
 };
+struct Pair {
+    float l, r;
+};
 struct Block {
-    StereoFrame pcm[max_block_frames];
+    Pair pcm[max_block_frames];
     unsigned count;
 };
 

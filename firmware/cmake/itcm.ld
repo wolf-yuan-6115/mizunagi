@@ -34,6 +34,12 @@
     /* PCM, feedback and the board-side refill and safety interrupt paths. */
     *filter.cpp.obj(.text.*)
     *capture.cpp.obj(.text.* .rodata*)
+    /* Keep the hot decimation and FFT loops clear of XIP cache misses.
+       The foreground FFT reads its coefficient tables before any NOR write. */
+    *analysis.cpp.obj(.text.*Analyzer*ingest*)
+    *arm_cfft_f32.c.obj(.text.*)
+    *arm_cfft_radix8_f32.c.obj(.text.*)
+    *arm_bitreversal2.c.obj(.text.arm_bitreversal_32)
     *audio.cpp.obj(.text.*PcmRing* .text.*Feedback* .text.*StereoPeak*)
     *board.cpp.obj(.text.*IRQHandler .text.SysTick_Handler .text.*InterruptGuard*
                    .text.*audio_dma_complete* .text.*refill* .text.*receive*
