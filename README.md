@@ -4,7 +4,7 @@
 
 Mizunagi is a compact USB-C headphone DAC for your desk. One USB-C cable carries audio and power from your computer. Plug in your favorite wired headphones and adjust the volume with the buttons on Mizunagi.
 
-The LED bar shows your volume at a glance. Press the Mode button to see it respond to the music.
+The LED bar responds to the music by default. Adjust the volume to see its level briefly, or press Mode to keep the volume bar on during playback.
 
 The name **Mizunagi (水凪)** combines the Japanese words *mizu* (水), meaning water, and *nagi* (凪), the calm that sets in when the wind dies down. The ripple pattern across the case echoes that image.
 

@@ -300,21 +300,20 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
 
     const auto blink_started = awake ? mute_blink_started_ : idle_blink_started_;
     const auto blink = blink_started ? blink_bar(now - *blink_started, percent, idle ? white : green) : LedFrame{};
+    const bool live_vu = link == DisplayLink::streaming && !muted && mode_ == Mode::vu;
+    const auto base = !awake || muted_stream ? blink : live_vu ? meter(peak) : volume;
     if (boot_started_) {
         const unsigned age = now - *boot_started_;
         if (age < boot_ms) {
-            const auto& fade_target = idle || muted_stream ? blink : volume;
             return age < boot_sweep_ms ? boot_sweep(age) :
-                mix({}, fade_target, age - boot_sweep_ms, volume_fade_ms);
+                mix({}, base, age - boot_sweep_ms, volume_fade_ms);
         }
         boot_started_.reset();
     }
     if (!awake) {
-        return blink;
+        return base;
     }
 
-    const bool live_vu = !idle && !muted_stream && mode_ == Mode::vu;
-    const auto base = muted_stream ? blink : live_vu ? meter(peak) : volume;
     const bool show_volume = live_vu && !link_changed && adjusted;
     if (intro_started_) {
         const unsigned age = now - *intro_started_;

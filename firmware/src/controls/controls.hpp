@@ -67,7 +67,7 @@ private:
                     bool adjusted, bool muted, std::uint32_t peak);
 
     const std::uint8_t loudest_;
-    Mode mode_{Mode::volume};
+    Mode mode_{Mode::vu};
     DisplayLink link_{DisplayLink::off};
     bool muted_{};
     bool volume_during_intro_{};
