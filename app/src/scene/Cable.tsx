@@ -6,12 +6,23 @@ import { approach } from './motion'
 
 const OUT = 26 // Distance in mm from which a plug slides in
 
-const PLUGS = {
+type Point = [x: number, y: number, z: number]
+
+/** Points on an arc that starts at `x` along the plug and turns by `degrees`, while the cable sinks by `drop` onto the desk. */
+const bend = (x: number, radius: number, degrees: number, drop: number) =>
+  Array.from({ length: 10 }, (_, i): Point => {
+    const t = i / 9
+    const angle = (t * degrees * Math.PI) / 180
+    return [x + radius * Math.sin(angle), drop * t * t * (3 - 2 * t), radius * (1 - Math.cos(angle))]
+  })
+
+const PLUGS: Record<'usb' | 'jack', { position: Point; turn: number; path: Point[]; radius: number }> = {
   // Port centers on the outer face of each chamfer, from case/builder/build_case.py.
   usb: {
     position: [36.03, 3.2, -16.69],
     turn: Math.PI / 4,
-    path: [[17, 0, 0], [24, -0.8, 1], [32, -4.4, 6], [40, -5.6, 22], [28, -5.6, 51], [-9, -5.6, 100], [-72, -5.6, 177], [-170, -5.6, 300]],
+    // Straight out of the plug, around to the front in one even bend that clears the graph, then off the desk.
+    path: [[15, 0, 0], [19, 0, 0], ...bend(22, 18, 135, -5.7), [-6, -5.7, 78], [-53, -5.7, 126], [-129, -5.7, 177], [-228, -5.7, 262]],
     radius: 1.9,
   },
   jack: {
@@ -20,7 +31,7 @@ const PLUGS = {
     path: [[17, 0, 0], [28, -1, 0], [46, -6.6, -4], [80, -7, -20], [130, -7, -24], [320, -7, 60]],
     radius: 1.5,
   },
-} as const
+}
 
 /** A plug and its cable. It slides in when connected and is hidden otherwise. */
 export function Cable({ kind, connected }: { kind: keyof typeof PLUGS; connected: boolean }) {
@@ -66,12 +77,12 @@ export function Cable({ kind, connected }: { kind: keyof typeof PLUGS; connected
             </mesh>
           </>
         )}
-        <mesh position={[18, 0, 0]} rotation-z={Math.PI / 2}>
-          <cylinderGeometry args={[radius + 0.2, radius + 1.1, 9, 24]} />
+        <mesh position={[19, 0, 0]} rotation-z={-Math.PI / 2}>
+          <cylinderGeometry args={[radius + 0.15, radius + 1.1, 9, 24]} />
           <meshStandardMaterial color="#141517" roughness={0.7} />
         </mesh>
         <mesh>
-          <tubeGeometry args={[curve, 120, radius, 12]} />
+          <tubeGeometry args={[curve, 200, radius, 16]} />
           <meshStandardMaterial color="#1b1c1e" roughness={0.75} />
         </mesh>
       </group>
