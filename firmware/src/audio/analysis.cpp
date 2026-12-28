@@ -24,7 +24,7 @@ template <unsigned half> struct HalfBand {
     float coefficients[half];
 
     struct Delay {
-        Pair even[width], odd[2 * width];
+        Pair even[half], odd[2 * width];
         unsigned pos;
         bool second;
     };
@@ -48,13 +48,14 @@ template <unsigned half> struct HalfBand {
         const unsigned pos = delay.pos;
         delay.second = !delay.second;
         if (delay.second) {
-            delay.even[pos] = x;
+            delay.even[pos % half] = x;
             return false;
         }
         delay.odd[pos] = delay.odd[pos + width] = x;
         delay.pos = pos + 1 == width ? 0 : pos + 1;
 
-        const auto mid = delay.even[(pos + half + 1) % width];
+        // The centre tap needs the even sample from half - 1 pairs ago.
+        const auto mid = delay.even[(pos + 1) % half];
         const auto* samples = delay.odd + pos + 1;
         Pair y{mid.l * .5f, mid.r * .5f};
         for (unsigned i = 0; i < half; ++i) {
@@ -257,7 +258,9 @@ void Analyzer::service(hid::Streams& streams, Word now)
         level_ = 0;
         frame_time_ = now;
     }
-    if (level_ == octaves)
+    // Prioritize the next captured block over another octave. The foreground
+    // loop checks power and USB state between slices before coming back here.
+    if (level_ == octaves || capture.front())
         return;
     transform(level_++);
     if (level_ == octaves) {

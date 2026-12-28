@@ -1,3 +1,4 @@
+#include "audio/analysis.hpp"
 #include "board/board.hpp"
 #include "console/console.hpp"
 #include "controls/controls.hpp"
@@ -101,6 +102,9 @@ void firmware_main()
         leds.service(frame, state.link != DisplayLink::streaming && frame == LedFrame{});
         hid_control.service();
         console.service(Board::milliseconds());
-        __WFI();
+        // Don't spend the next USB interval asleep with PCM queued for analysis.
+        if (!analysis::capture.front()) {
+            __WFI();
+        }
     }
 }

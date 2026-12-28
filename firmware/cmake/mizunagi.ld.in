@@ -31,6 +31,9 @@ SECTIONS
         __data_start__ = .;
         LONG(0)
         *(.data .data.*)
+        /* Keep the 256-point FFT lookup tables local to the M7 data bus. */
+        *arm_common_tables.c.obj(.rodata.twiddleCoef_256 .rodata.armBitRevIndexTable256)
+        *arm_const_structs.c.obj(.rodata.arm_cfft_sR_f32_len256)
         . = ALIGN(8);
         __data_end__ = .;
     } > dtcm AT> flash

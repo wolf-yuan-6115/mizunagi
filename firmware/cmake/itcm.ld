@@ -34,8 +34,7 @@
     /* PCM, feedback and the board-side refill and safety interrupt paths. */
     *filter.cpp.obj(.text.*)
     *capture.cpp.obj(.text.* .rodata*)
-    /* Keep the hot decimation and FFT loops clear of XIP cache misses.
-       The foreground FFT reads its coefficient tables before any NOR write. */
+    /* Keep the hot decimation and FFT loops clear of XIP cache misses. */
     *analysis.cpp.obj(.text.*Analyzer*ingest*)
     *arm_cfft_f32.c.obj(.text.*)
     *arm_cfft_radix8_f32.c.obj(.text.*)
