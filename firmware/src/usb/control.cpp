@@ -1,3 +1,4 @@
+#include "audio/equalizer.hpp"
 #include "control.hpp"
 #include "streams.hpp"
 #include "settings.hpp"
@@ -32,7 +33,7 @@ void poll_input(UsbAudio& usb)
 
 void capabilities(Report& out, UsbState state, bool ready)
 {
-    constexpr Byte built = 1;
+    constexpr Byte built = 3;
     const Byte available = built & ((state.high_speed && ready) ? 0xff : 0xf3);
     out[14] = 3;
     switch (out[13]) {
@@ -55,6 +56,16 @@ void capabilities(Report& out, UsbState state, bool ready)
     case 1:
         for (unsigned i = 0; i < rates.size(); ++i)
             out.put(i * 4, rates[i].hz);
+        out.put(32, 5, 1);
+        out.put(33, 10, 1);
+        out.put(34, 63, 1);
+        out.put(35, 10, 1);
+        out.put(36, 20, 2);
+        out.put(38, 20000, 2);
+        out.put(40, 1000, 2);
+        out.put(42, 1200, 2);
+        out.put(44, -3000, 2);
+        out.put(46, 600, 2);
         break;
     case 2:
         out.put(0, 500, 2);
@@ -95,6 +106,12 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
             break;
         case diagnostic:
             out[3] = console.diagnostic(work, out, now);
+            break;
+        case eq_state:
+        case read_profile:
+        case select_profile:
+        case preview:
+            out[3] = eq::command(work.request, out, usb.state().rate, board.accepting());
             break;
         case subscribe:
         case ping:

@@ -54,7 +54,7 @@ SECTIONS
         KEEP(*(.preinit_array*))
         PROVIDE_HIDDEN(__preinit_array_end = .);
     } > flash
-    .init_array :
+    .init_array (READONLY) :
     {
         PROVIDE_HIDDEN(__init_array_start = .);
         KEEP(*(SORT(.init_array.*)))

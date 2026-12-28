@@ -70,6 +70,7 @@ public:
     std::uint32_t lock_sequence() const override;
     void capture_lock_loss(std::uint32_t qualified_lock) override;
     bool data_ready() const override;
+    bool accepting() const { return accepting_.load(std::memory_order_acquire); }
     void amp_off() override;
     AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) override;
 

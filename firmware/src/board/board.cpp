@@ -1,3 +1,4 @@
+#include "audio/equalizer.hpp"
 #include "board.hpp"
 #include "console/log.hpp"
 #include "controls/led.hpp"
@@ -300,6 +301,7 @@ bool Board::attenuation(std::uint8_t code)
 
 bool Board::start_sai(const Rate& rate, std::uint32_t session)
 {
+    if (!eq::processor.prepare(eq::settings.working, rate.hz, false)) return false;
     if (!lock_audio_pll(rate)) {
         return false;
     }
@@ -456,6 +458,7 @@ bool Board::refill(std::span<StereoFrame> block)
         return false;
     }
     const auto copied = pcm.read(block);
+    eq::processor.process(block.first(copied));
 
     // USB or a safety interrupt may have stopped this stream mid-copy.
     // Serialize just the ready/fault decision with silence().
