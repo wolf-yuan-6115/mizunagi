@@ -30,6 +30,14 @@ On Linux, grant your user access to the board with the [udev rule](../firmware/R
 
 `pnpm build` writes a static site to `dist/`. Serve it over HTTPS or from `localhost`, as WebHID requires.
 
+## Equalizer APO files
+
+Open the menu next to the profiles to import or export the current profile as Equalizer APO text, the format that AutoEq and Room EQ Wizard write. Paste the text, or open or drop a file. An import is not saved until you select **Save**.
+
+- The device takes 10 filters, ±12 dB per filter, a Q up to 10 and shelves up to 12 dB per octave. The import dialog lists each line that it had to limit or skip.
+- `BP`, `AP`, `GraphicEQ`, `Convolution`, `Delay`, `Copy`, `Include` and custom coefficients are not supported.
+- Without a `Preamp` line the preamp stays automatic. An export writes the preamp that the device applies.
+
 ## Limits
 
 - Volume and mute are read-only. The firmware takes them from USB audio controls and the buttons on the device.

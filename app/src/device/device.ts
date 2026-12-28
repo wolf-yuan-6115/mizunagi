@@ -329,6 +329,15 @@ export class Mizunagi {
     if (profile) this.#edit(PREAMP, encodePreamp(preamp), { ...profile, preamp })
   }
 
+  /** Replaces all bands and the preamp. The result is not saved until the user saves it. */
+  applyProfile({ preamp, bands }: Profile) {
+    // The device takes one change at a time, so keep the level down while the bands arrive.
+    const quieter = preamp === null || preamp <= (this.#snapshot.eq?.preamp ?? 0)
+    if (quieter) this.setPreamp(preamp)
+    bands.forEach((band, index) => this.setBand(index, band))
+    if (!quieter) this.setPreamp(preamp)
+  }
+
   #edit(key: number, value: Uint8Array, profile: Profile) {
     this.#edits.set(key, value)
     const { eq } = this.#snapshot

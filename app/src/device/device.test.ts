@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Mizunagi } from './device'
 import { type FakeHid, fakeHid } from './fake'
-import { Op, SPECTRUM_BANDS, Status } from './protocol'
+import { FLAT_BAND, Op, SPECTRUM_BANDS, Status } from './protocol'
 
 let hid: HID & FakeHid
 let mizunagi: Mizunagi
@@ -140,6 +140,17 @@ describe('EQ', () => {
     expect(snapshot().profile?.bands[0].gain).toBe(0)
     await settle()
     expect(snapshot().notice).toBeNull()
+  })
+
+  it('replaces the whole profile and leaves it unsaved', async () => {
+    mizunagi.setBand(7, { enabled: true, gain: 9 })
+    await settle()
+    const band = { type: 'peak', enabled: true, hz: 105, q: 0.7, gain: -2.6 } as const
+    const bands = Array.from({ length: 10 }, (_, i) => (i === 0 ? band : FLAT_BAND))
+    mizunagi.applyProfile({ preamp: -3, bands })
+    await settle(1000)
+    expect(board().working).toEqual({ preamp: -3, bands })
+    expect(snapshot()).toMatchObject({ profile: { preamp: -3, bands }, eq: { preamp: -3, dirty: true }, notice: null })
   })
 
   it('restores the device state after a rejected edit', async () => {

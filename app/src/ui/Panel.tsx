@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { detentGain, isUsed, openHz } from '../device/bands'
 import type { Mizunagi, Snapshot, Source } from '../device/device'
 import { axisToHz, hzToAxis } from '../device/eq'
@@ -16,6 +16,7 @@ import {
   MIN_PREAMP,
   PROFILES,
 } from '../device/protocol'
+import { ExportDialog, ImportDialog } from './Exchange'
 import { FILTER_NAMES, FilterIcon } from './FilterIcon'
 import { formatGain, formatHz } from './format'
 import { Slider } from './Slider'
@@ -162,11 +163,19 @@ function Profiles({ mizunagi, snapshot, onSave, onSwitch }: {
   onSave: () => Promise<boolean>
   onSwitch: () => void
 }) {
-  const { eq, saving, spectrumSource, build } = snapshot
+  const { eq, profile, saving, spectrumSource, build } = snapshot
   const dialog = useRef<HTMLDialogElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const importing = useRef<HTMLDialogElement>(null)
+  const exporting = useRef<HTMLDialogElement>(null)
   const [target, setTarget] = useState(1)
-  if (!eq) return null
+  if (!eq || !profile) return null
 
+  // Closing the menu first returns focus to its button, where it goes again after the dialog.
+  const show = (next: RefObject<HTMLDialogElement | null>) => {
+    menu.current?.hidePopover()
+    next.current?.showModal()
+  }
   const load = (slot: number) => {
     onSwitch()
     void mizunagi.selectProfile(slot)
@@ -204,7 +213,7 @@ function Profiles({ mizunagi, snapshot, onSave, onSwitch }: {
           <circle cx="8" cy="13" r="1.4" />
         </svg>
       </button>
-      <div id="menu" popover="auto">
+      <div ref={menu} id="menu" popover="auto">
         <fieldset>
           <legend>Spectrum</legend>
           {(['before', 'after'] as const).map((source) => (
@@ -231,11 +240,29 @@ function Profiles({ mizunagi, snapshot, onSave, onSwitch }: {
             ))}
           </div>
         </fieldset>
+        <fieldset disabled={saving}>
+          <legend>Equalizer APO</legend>
+          <div className="pair">
+            <button onClick={() => show(importing)}>Import</button>
+            <button onClick={() => show(exporting)}>Export</button>
+          </div>
+        </fieldset>
         <dl>
           <dt>Firmware</dt>
           <dd>{build}</dd>
         </dl>
       </div>
+
+      <ImportDialog
+        ref={importing}
+        profile={eq.active}
+        dirty={eq.dirty}
+        onImport={(next) => {
+          onSwitch()
+          mizunagi.applyProfile(next)
+        }}
+      />
+      <ExportDialog ref={exporting} slot={eq.active} profile={profile} preamp={eq.preamp} />
 
       <dialog ref={dialog} aria-labelledby="unsaved">
         <form method="dialog">

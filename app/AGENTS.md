@@ -21,6 +21,7 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 | `src/device/protocol.ts` | Report layouts, limits and the meter decoder. Pure functions. |
 | `src/device/device.ts` | The `Mizunagi` class. Owns the connection, request queue, polling, meter session and EQ edits. |
 | `src/device/bands.ts` | Rules for free bands, the start frequency of a new band and the zero gain detent. |
+| `src/device/apo.ts` | Reads and writes Equalizer APO filter text. Follows the Equalizer APO source, including corner frequencies of `LS` and `HS`. Shelves convert between Q and the slope that the device takes. |
 | `src/device/eq.ts`, `leds.ts` | Ports of the firmware's filter response and LED display. |
 | `src/device/fake.ts` | Simulated board for the tests and `?fake`. |
 | `src/scene/` | The 3D scene. Units are mm and match the case. CAD X, Y, Z map to scene X, −Z, Y. |
