@@ -45,12 +45,13 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 ## Interface
 
 - Set all text in Space Mono, including labels in the 3D scene.
-- Take colors from the tokens in `src/app.css`. Blue marks what the user can edit. Green, yellow and red belong to the LED bar.
+- Take colors from the tokens in `src/app.css`. Blue marks what the user can edit. The LED colors come from the firmware and belong to the LED bar.
 - The camera moves between fixed views in `src/scene/Framing.tsx`. The user cannot orbit or drag the model.
 - The overview shows only the device, spectrum and readouts. Open each feature from its own small tile on the desk in front of the case (`src/scene/Key.tsx`), with its own view and a matching button for the keyboard.
 - Each of the ten filters is a puck. Free pucks wait in the tray. A puck on the graph shapes the sound, and a puck on its dark side is a band that is off. Use the same light puck, dark side and groove in the panel.
 - Keep controls thin and flat. A light tile in a dark groove is the chosen one.
 - Motion comes from the water: a ring when a puck lands and a larger one when a save succeeds. Do not delay input for it, and let the curve settle on the real response within a second.
+- The lid light in `src/scene/Case.tsx` is matched to a photo of the device. The LEDs blend into one strip, and the light fades through the resin and shows on the crests of the ripples. LED values are linear light. Do not copy the white core that cameras show, as that is overexposure.
 - Keep EQ curves, pucks and controls in the EQ view, which looks straight down so the graph is flat.
 - Let the scene show state. The USB cable appears when the device is connected, and the headphone plug when the jack reports one. Do not add text that explains the interface.
 - Show only values read from the device.

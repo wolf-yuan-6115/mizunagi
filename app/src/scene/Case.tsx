@@ -1,7 +1,7 @@
 import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useMemo } from 'react'
-import { Color, type Mesh, type MeshStandardMaterial, Vector3 } from 'three'
+import { type Mesh, type MeshStandardMaterial, ShaderMaterial, Vector3 } from 'three'
 import type { Mizunagi } from '../device/device'
 import { LedBar, LEDS } from '../device/leds'
 import { decibels } from '../device/protocol'
@@ -9,42 +9,93 @@ import MODEL from './mizunagi.glb?url'
 
 useGLTF.preload(MODEL, false)
 
-// LED row and lid height from case/builder/build_case.py, in mm.
+// LED row and lid from case/builder/build_case.py, in mm.
 const LED_X = -24.164
 const LED_PITCH = 4.196
 const LED_Z = -22.075
-const LID = 9.5
+const LID = 9.95 // Top of the lid between the ripples, which rise 1 mm
+const DESK = -4.4
 
 const leds = { value: Array.from({ length: LEDS }, () => new Vector3()) }
 
-/** Lights the resin lid from below, where the light guide sits. */
-function lightLid(material: MeshStandardMaterial) {
+// Measured from a photo of the device: the light falls to 1/e about every 6.5 mm through the resin.
+const light = /* glsl */ `
+  uniform vec3 leds[${LEDS}];
+
+  /** Light that spreads through the resin to a point away mm from the LED row. */
+  vec3 spread(float x, float away) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < ${LEDS}; i++) {
+      float along = x - ${LED_X.toFixed(3)} - float(i) * ${LED_PITCH.toFixed(3)};
+      sum += leds[i] * exp(-length(vec3(along, away, 4.0)) / 6.5);
+    }
+    return sum;
+  }
+
+  /** The light guide blends its LEDs into one strip. */
+  vec3 strip(float x) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < ${LEDS}; i++) {
+      float along = (x - ${LED_X.toFixed(3)} - float(i) * ${LED_PITCH.toFixed(3)}) / 4.2;
+      sum += leds[i] * exp(-along * along) * 0.56;
+    }
+    return sum;
+  }
+`
+
+/** Lights the resin from inside: the strip above the light guide, and the ripples around it. */
+function lightResin(material: MeshStandardMaterial) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.leds = leds
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCase;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvCase = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vCase;\nuniform vec3 leds[${LEDS}];`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vCase;\n${light}`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        if (vCase.y > ${LID.toFixed(1)}) {
-          float across = abs(vCase.z - ${LED_Z.toFixed(3)});
-          float bar = 1.0 - smoothstep(1.3, 2.7, across);
-          for (int i = 0; i < ${LEDS}; i++) {
-            float along = abs(vCase.x - ${LED_X.toFixed(3)} - float(i) * ${LED_PITCH.toFixed(3)});
-            float spot = 1.0 - smoothstep(1.2, 3.0, along);
-            float spill = exp(-length(vec2(along, across)) / 5.0);
-            // The lit strip outshines the room light on it.
-            float intensity = max(max(leds[i].r, leds[i].g), leds[i].b);
-            diffuseColor.rgb *= 1.0 - 0.75 * bar * spot * intensity;
-            totalEmissiveRadiance += leds[i] * (bar * spot * 1.1 + spill * 0.12);
-          }
-        }`,
+        float across = abs(vCase.z - ${LED_Z.toFixed(3)});
+        float below = max(0.0, ${LID.toFixed(2)} - vCase.y);
+        // Crests stand out of the lid and catch more of the light than the valleys.
+        float crest = smoothstep(0.0, 0.9, vCase.y - ${LID.toFixed(2)});
+        vec3 glow = spread(vCase.x, length(vec2(across, below))) * mix(0.42, 1.0, crest);
+        // The strip covers the glow as far as its LEDs are on, which keeps its brightness even where colors meet.
+        vec3 bar = strip(vCase.x);
+        float level = length(bar);
+        float shape = level * (1.0 - smoothstep(0.6, 4.2, across)) * step(below, 0.5);
+        vec3 lit = mix(glow, bar / max(level, 0.001), smoothstep(0.1, 0.65, shape));
+        // Bright light from inside outshines the room light on the surface.
+        diffuseColor.rgb *= 1.0 - 0.9 * min(1.0, length(lit));
+        totalEmissiveRadiance += lit;`,
       )
   }
 }
+
+/** The light that leaves the rear wall and falls on the desk. */
+const spill = new ShaderMaterial({
+  uniforms: { leds },
+  transparent: true,
+  depthWrite: false,
+  vertexShader: /* glsl */ `
+    varying vec3 vCase;
+    void main() {
+      vCase = (modelMatrix * vec4(position, 1.0)).xyz;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vCase, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    varying vec3 vCase;
+    ${light}
+    void main() {
+      // The page shows through the canvas, so the light covers it instead of adding to it.
+      vec3 color = spread(vCase.x, abs(vCase.z - ${LED_Z.toFixed(3)}));
+      float level = length(color);
+      gl_FragColor = vec4(color / max(level, 0.001), min(0.5, level * 0.3));
+      #include <colorspace_fragment>
+    }
+  `,
+})
 
 export function Case({ mizunagi }: { mizunagi: Mizunagi }) {
   const { scene } = useGLTF(MODEL, false)
@@ -58,17 +109,22 @@ export function Case({ mizunagi }: { mizunagi: Mizunagi }) {
       const material = mesh.material as MeshStandardMaterial
       material.metalness = 0
       material.roughness = 0.62
-      if (mesh.name.startsWith('Case')) lightLid(material)
+      if (mesh.name.startsWith('Case')) lightResin(material)
     })
   }, [scene])
 
   useFrame(() => {
-    const color = new Color()
-    bar.update(performance.now(), mizunagi.snapshot().playback, decibels(mizunagi.live.peak)).forEach(([r, g, b], i) => {
-      color.setRGB(r, g, b, 'srgb')
-      leds.value[i].set(color.r, color.g, color.b)
-    })
+    // The LEDs dim with PWM, so their channels are linear light and need no color conversion.
+    const colors = bar.update(performance.now(), mizunagi.snapshot().playback, decibels(mizunagi.live.peak))
+    colors.forEach((color, i) => leds.value[i].set(...color))
   })
 
-  return <primitive object={scene} />
+  return (
+    <>
+      <primitive object={scene} />
+      <mesh material={spill} rotation-x={-Math.PI / 2} position={[LED_X + 18.9, DESK + 0.05, LED_Z]}>
+        <planeGeometry args={[110, 80]} />
+      </mesh>
+    </>
+  )
 }

@@ -8,7 +8,7 @@ from pathlib import Path
 import cadquery as cq
 
 # Linear RGB: resin shell, connectors, button caps.
-COLORS = {"Case": (0.68, 0.67, 0.65), "PCB": (0.02, 0.02, 0.022), "Button": (0.2, 0.2, 0.21)}
+COLORS = {"Case": (0.70, 0.73, 0.74), "PCB": (0.02, 0.02, 0.022), "Button": (0.2, 0.2, 0.21)}
 CASE = Path(__file__).resolve().parents[2] / "case"
 
 assembly = cq.Assembly.load(str(CASE / "Mizunagi_Case_Assembly.step"))
