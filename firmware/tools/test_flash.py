@@ -67,6 +67,16 @@ class FlashTest(unittest.TestCase):
     def program(self):
         flash.program(self.loader_image, self.image)
 
+    def test_profile_sectors_are_reserved(self):
+        self.image.write_bytes(bytes(flash.IMAGE_LIMIT + 1))
+        with self.assertRaisesRegex(ValueError, "persistent settings"):
+            self.program()
+        self.assertFalse(self.events)
+        self.image.write_bytes(bytes(flash.IMAGE_LIMIT))
+        self.present([self.loader])
+        self.program()
+        self.assertEqual(len(self.payload), flash.IMAGE_LIMIT)
+
     def test_running_device_enters_rom_then_flashloader(self):
         custom_id_app = dict(self.app, vendor_id=0x4321, product_id=0x8765)
         unrelated_hid = dict(self.app, path=b"other", usage=3)

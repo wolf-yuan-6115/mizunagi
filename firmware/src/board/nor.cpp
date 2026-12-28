@@ -1,0 +1,100 @@
+#include "audio/journal.hpp"
+#include "board.hpp"
+#include "fsl_device_registers.h"
+
+#ifdef MIZUNAGI_ITCM
+namespace mizunagi::eq
+{
+namespace
+{
+constexpr Word errors = FLEXSPI_INTR_IPCMDERR_MASK | FLEXSPI_INTR_IPCMDGE_MASK | FLEXSPI_INTR_SEQTIMEOUT_MASK;
+
+bool wait(Word flag)
+{
+    const auto start = DWT->CYCCNT;
+    for (;;) {
+        Word status = FLEXSPI->INTR;
+        if ((status & errors) || DWT->CYCCNT - start > 800000)
+            return false;
+        if (status & flag)
+            return true;
+    }
+}
+
+// FCB sequences 1, 3, 5 and 9 are RDSR, WREN, sector erase and page
+// program. Use one 64-bit FIFO watermark, prefill before the trigger.
+bool command(Word sequence, Word offset, const Page* data = nullptr)
+{
+    FLEXSPI->FLSHCR2[0] = FLEXSPI->FLSHCR2[0] | FLEXSPI_FLSHCR2_CLRINSTRPTR_MASK;
+    FLEXSPI->INTR = errors | FLEXSPI_INTR_IPCMDDONE_MASK;
+    FLEXSPI->IPCR0 = offset;
+    FLEXSPI->IPRXFCR = FLEXSPI_IPRXFCR_CLRIPRXF_MASK;
+    FLEXSPI->IPTXFCR = FLEXSPI_IPTXFCR_CLRIPTXF_MASK;
+    FLEXSPI->IPCR1 = FLEXSPI_IPCR1_ISEQID(sequence) | (data ? 256 : sequence == 1 ? 1 : 0);
+    if (data) {
+        for (unsigned i = 0; i < 256; i += 8) {
+            if (i >= 128 && !wait(FLEXSPI_INTR_IPTXWE_MASK))
+                return false;
+            FLEXSPI->TFDR[0] = hid::read(&(*data)[i]);
+            FLEXSPI->TFDR[1] = hid::read(&(*data)[i + 4]);
+            FLEXSPI->INTR = FLEXSPI_INTR_IPTXWE_MASK;
+            if (i == 120)
+                FLEXSPI->IPCMD = 1;
+        }
+    } else
+        FLEXSPI->IPCMD = 1;
+    return wait(FLEXSPI_INTR_IPCMDDONE_MASK);
+}
+
+void flush()
+{
+    FLEXSPI->MCR0 = FLEXSPI->MCR0 | FLEXSPI_MCR0_SWRESET_MASK;
+    const auto start = DWT->CYCCNT;
+    while (FLEXSPI->MCR0 & FLEXSPI_MCR0_SWRESET_MASK) {
+        if (DWT->CYCCNT - start > 800000)
+            Board::storage_timeout();
+    }
+    __DSB();
+    __ISB();
+}
+} // namespace
+
+bool program(unsigned page, const Page* data)
+{
+    if (page >= 2 * pages || (!data && page % pages))
+        return false;
+    const Word offset = 0x1fe000 + 256 * page;
+    const auto start = Board::milliseconds();
+    bool timed_out = false;
+    // Block speculative XIP reads while the NOR cannot serve AHB traffic.
+    __DSB();
+    ARM_MPU_SetRegion(ARM_MPU_RBAR(1, 0x60000000),
+                      ARM_MPU_RASR(1, ARM_MPU_AP_NONE, 0, 0, 0, 0, 0, ARM_MPU_REGION_SIZE_2MB));
+    __DSB();
+    __ISB();
+    bool success = command(3, offset) && command(data ? 9 : 5, offset, data);
+    if (!success)
+        flush();
+    // Never return into XIP while WIP is set, including after a lost
+    // completion. A failed status transfer cannot establish readiness.
+    for (;;) {
+        if (!timed_out && Board::milliseconds() - start > (data ? 8u : 600u)) {
+            timed_out = true;
+            success = false;
+            Board::storage_timeout();
+        }
+        if (!command(1, offset)) {
+            success = false;
+            flush();
+        } else if (!(FLEXSPI->RFDR[0] & 1))
+            break;
+    }
+    flush();
+    ARM_MPU_ClrRegion(1);
+    __DSB();
+    __ISB();
+    SCB_InvalidateDCache_by_Addr(reinterpret_cast<void*>(0x60000000 + offset), data ? 256 : 4096);
+    return success;
+}
+} // namespace mizunagi::eq
+#endif

@@ -5,6 +5,7 @@ from struct import unpack_from
 import sys
 
 
+IMAGE_LIMIT = 0x1FE000  # Last two 4 KiB sectors hold settings.
 FCB_OFFSET = 0x400
 FCB_SIZE = 0x200
 FCB_PAD_COUNT = 0x45
@@ -18,7 +19,7 @@ READ_LUT_BY_PADS = {
 def check(image: bytes) -> None:
     base = 0x60000000
     flash_size = 2 * 1024 * 1024
-    if not 0x2400 < len(image) <= flash_size:
+    if not 0x2400 < len(image) <= IMAGE_LIMIT:
         raise ValueError("Image length is outside the XIP flash bounds")
     fcb = image[FCB_OFFSET:FCB_OFFSET + FCB_SIZE]
     if unpack_from("<I", fcb)[0] != 0x42464346:

@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from check_image import FCB_OFFSET, FCB_PAD_COUNT, FCB_READ_LUT, FCB_SIZE, check
+from check_image import IMAGE_LIMIT, FCB_OFFSET, FCB_PAD_COUNT, FCB_READ_LUT, FCB_SIZE, check
 
 
 ROM_ID = (0x1FC9, 0x0145)
@@ -179,6 +179,8 @@ def program(loader_path: Path, image_path: Path) -> None:
             raise ValueError("Expected an RT1010 IVT flashloader image")
 
     erase_size = (len(image) + SECTOR_BYTES - 1) // SECTOR_BYTES * SECTOR_BYTES
+    if erase_size > IMAGE_LIMIT:
+        raise ValueError("Image erase range overlaps persistent settings")
     padded = image.ljust(erase_size, b"\xff")
     with TemporaryDirectory(prefix="mizunagi-flash-") as directory:
         staging = Path(directory)

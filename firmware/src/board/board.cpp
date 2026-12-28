@@ -330,6 +330,7 @@ bool Board::start_sai(const Rate& rate, std::uint32_t session)
 
     InterruptGuard guard;
     pcm.reset();
+    suppression_.store(0);
     block_frames_ = frames;
     prefill_frames_ = PcmRing::prefill_frames(rate);
     last_fall_.reset();
@@ -370,6 +371,13 @@ void Board::stop_sai()
     CLOCK_DeinitAudioPll();
     block_frames_ = 0;
     pcm.reset();
+}
+
+void Board::suppress(bool enable)
+{
+    InterruptGuard guard;
+    suppression_.store(enable ? 1 : accepting() && suppression_.load() > 1 ? 5 : 0,
+                       std::memory_order_release);
 }
 
 void Board::silence()
@@ -415,6 +423,11 @@ void Board::revoke_amp_permission()
     safety_generation_.fetch_add(1, std::memory_order_relaxed);
 }
 
+void Board::storage_timeout()
+{
+    board_instance->unsafe_stop();
+}
+
 void Board::unsafe_stop()
 {
     amp_off();
@@ -445,6 +458,22 @@ void Board::audio_dma_complete()
     auto block = std::span{pcm_blocks[finished]}.first(block_frames_);
     if (!refill(block)) {
         std::ranges::fill(block, StereoFrame{});
+    } else if (const auto stage = suppression_.load(std::memory_order_acquire)) {
+        // Fade one block, queue zeros, then wait for the ping-pong handoff
+        // before allowing a write. Never touch the DAC mute or PCM intake.
+        if (stage == 1 || stage == 5) {
+            for (unsigned i = 0; i < block.size(); ++i) {
+                const auto numerator = stage == 1 ? block.size()-1-i : i+1;
+                const float gain = float(numerator)/block.size();
+                if (gain < 1) {
+                    block[i].left = std::int32_t(block[i].left * gain);
+                    block[i].right = std::int32_t(block[i].right * gain);
+                }
+            }
+        } else {
+            std::ranges::fill(block, StereoFrame{});
+        }
+        suppression_.store(stage == 5 ? 0 : std::min(stage+1,4u), std::memory_order_release);
     }
     __DSB();
     if (active) {

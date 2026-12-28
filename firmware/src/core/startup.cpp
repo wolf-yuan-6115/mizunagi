@@ -11,6 +11,7 @@ extern std::uint32_t __dma_start__[], __dma_end__[];
 #ifdef MIZUNAGI_ITCM
 extern const std::uint32_t __isr_vector[];
 extern volatile std::uint32_t __itcm_vectors[];
+void HardFault_Handler();
 #endif
 void _init() {}
 void _fini() {}
@@ -93,7 +94,10 @@ extern "C" [[noreturn]] void Mizunagi_Start()
 #ifdef MIZUNAGI_ITCM
     // Keep VTOR in flash until the handlers and every vector are in place.
     for (unsigned i = 0; i < 256; ++i) {
-        __itcm_vectors[i] = __isr_vector[i];
+        const auto entry = __isr_vector[i];
+        // Unused SDK vectors point into XIP. Fail safe even during a flash write.
+        __itcm_vectors[i] = i > 1 && entry >= 0x60000000 ?
+            reinterpret_cast<std::uintptr_t>(HardFault_Handler) : entry;
     }
     __DSB();
     SCB->VTOR = reinterpret_cast<std::uintptr_t>(__itcm_vectors);

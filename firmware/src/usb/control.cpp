@@ -1,7 +1,12 @@
-#include "audio/equalizer.hpp"
+#include "audio/journal.hpp"
 #include "control.hpp"
 #include "streams.hpp"
 #include "settings.hpp"
+
+namespace mizunagi::eq
+{
+bool program(unsigned page, const Page* data);
+}
 
 namespace mizunagi::hid
 {
@@ -11,6 +16,63 @@ namespace
 Word generation, deliveries, run;
 bool was_ready;
 Streams streams;
+eq::Journal journal;
+eq::Region records{reinterpret_cast<const eq::Page*>(0x601fe000), 32};
+#ifdef MIZUNAGI_ITCM
+constexpr Byte persistence = 16;
+Work saving{};
+Word saving_run, started;
+bool maintenance_fault;
+
+Status save(const Work& work, Report& out, Board& board, Word now)
+{
+    auto& settings = eq::settings;
+    out.put(0, settings.version);
+    if (read(work.request.payload()) != settings.version)
+        return stale;
+    const auto startup = work.request[2] == set_startup ? work.request.payload()[4] : 0;
+    if (work.request[2] == set_startup && (!startup || startup > 5))
+        return invalid;
+    if (startup ? settings.startup == startup : !settings.dirty())
+        return ok;
+    if (journal.full())
+        return storage_busy;
+    saving = work;
+    saving_run = run;
+    started = now;
+    if (board.accepting())
+        board.suppress(true);
+    return pending;
+}
+
+void storage(UsbAudio& usb, Board& board, Word now, bool cancel)
+{
+    if (!saving.ticket) {
+        if (!cancel && !maintenance_fault && !usb.state().streaming && !Board::audio_power_state().avcc) {
+            maintenance_fault = journal.maintain(records, eq::program) == failed;
+        }
+        return;
+    }
+    auto out = saving.request.reply();
+    if (cancel || saving_run != run)
+        out[3] = interrupted;
+    else if (now - started >= 25)
+        out[3] = timeout;
+    else {
+        if (board.accepting() && !board.suppressed())
+            return;
+        const auto slot = saving.request[2] == set_startup ? saving.request.payload()[4] : 0;
+        out[3] = journal.save(records, eq::program, eq::settings, slot);
+    }
+    board.suppress(false);
+    out.put(0, eq::settings.version);
+    InterruptGuard guard;
+    UsbAudio::mailbox.complete(saving.ticket, out, now);
+    saving.ticket = 0;
+}
+#else
+constexpr Byte persistence = 0;
+#endif
 
 void poll_input(UsbAudio& usb)
 {
@@ -33,7 +95,7 @@ void poll_input(UsbAudio& usb)
 
 void capabilities(Report& out, UsbState state, bool ready)
 {
-    constexpr Byte built = 3;
+    constexpr Byte built = 3 | persistence;
     const Byte available = built & ((state.high_speed && ready) ? 0xff : 0xf3);
     out[14] = 3;
     switch (out[13]) {
@@ -76,6 +138,12 @@ void capabilities(Report& out, UsbState state, bool ready)
 
 } // namespace
 
+void initialize(Word rate)
+{
+    journal.load(records, eq::settings);
+    eq::processor.prepare(eq::settings.working, rate, false);
+}
+
 void service(UsbAudio& usb, Board& board, Console& console, Word now)
 {
     Work work;
@@ -98,6 +166,9 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         run = request.session;
     }
     streams.expire(now);
+#ifdef MIZUNAGI_ITCM
+    storage(usb, board, now, changed || (received && !saving.ticket) || usb.pending_reset() != ResetTarget::none);
+#endif
     if (received && usb.pending_reset() == ResetTarget::none) {
         auto out = work.request.reply();
         switch (work.request[2]) {
@@ -107,11 +178,29 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         case diagnostic:
             out[3] = console.diagnostic(work, out, now);
             break;
+        case save_profile:
+        case set_startup:
+#ifdef MIZUNAGI_ITCM
+            out[3] = saving.ticket ? busy : save(work, out, board, now);
+#else
+            out[3] = unavailable;
+#endif
+            break;
         case eq_state:
         case read_profile:
         case select_profile:
         case preview:
+#ifdef MIZUNAGI_ITCM
+            if (saving.ticket && work.request[2] >= select_profile) {
+                out[3] = busy;
+                break;
+            }
+#endif
             out[3] = eq::command(work.request, out, usb.state().rate, board.accepting());
+            if (work.request[2] == eq_state) {
+                out.put(25, journal.blank() | journal.recovered() << 1 | journal.full() << 2, 1);
+                out.put(26, streams.drops());
+            }
             break;
         case subscribe:
         case ping:

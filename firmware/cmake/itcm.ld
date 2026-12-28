@@ -1,4 +1,6 @@
 /* Included inside SECTIONS only for MIZUNAGI_ITCM builds. */
+/* No unwinding across ITCM. The flash unwind table cannot encode that distance. */
+/DISCARD/ : { *mem*.o(.ARM.exidx*) *_udivmoddi4.o(.ARM.exidx*) }
 .itcm : ALIGN(8)
 {
     __ram_function_start__ = .;
@@ -7,15 +9,25 @@
 
     /* Controller dispatch, transfer descriptors and the USB callbacks.
        The EHCI function table is read on every transfer. */
-    *usb_device_dci.c.obj(.text.* .rodata.s_UsbDeviceEhciInterface)
-    *usb_device_ehci.c.obj(.text.*)
-    *usb_audio.cpp.obj(.text.USB_OTG1_IRQHandler .text.*UsbAudio*irq*
-                       .text.*callbackE* .text.*UsbAudio*eventE*
-                       .text.*apply_vbus* .text.*arm_out* .text.*out_done*
-                       .text.*feedback* .text.*send_volume_notification* .text.*status_done*
-                       .text.*Volume*muted*)
-    *usb_cdc.cpp.obj(.text.*CdcAcm*service* .text.*CdcAcm*send* .text.*CdcAcm*open*
-                     .text.*CdcAcm*done*)
+    *usb_device_dci.c.obj(.text.* .rodata*)
+    *usb_device_ehci.c.obj(.text.* .rodata*)
+    *usb_device_ch9.c.obj(.text.* .rodata*)
+    *usb_audio.cpp.obj(.text.* .rodata*)
+    *usb_cdc.cpp.obj(.text.* .rodata*)
+    *usb_hid.cpp.obj(.text.* .rodata*)
+    *protocol.cpp.obj(.text.* .rodata*)
+    *descriptors.cpp.obj(.text.* .rodata*)
+    *uart.cpp.obj(.text.LPUART1_IRQHandler .text.*UartRx*)
+    *led.cpp.obj(.text.*handle_dma_error* .text.*stop*)
+    *board.cpp.obj(.text.*storage_timeout* .text.HardFault_Handler .text.*stop_audio_dma* .rodata.*str*)
+    *nor.cpp.obj(.text.* .rodata*)
+    *(.text.LPUART_GetStatusFlags .text.*usb_attenuation*)
+    *(.text.EDMA_DisableChannelInterrupts .text.LPUART_ClearStatusFlags .text.LPUART_DisableInterrupts)
+    *(.text.*hid*readE* .text.*hid*writeE* .text.*Volume*set_usb_volume*)
+    *(.text.USB_EhciPhyGetBase .rodata.*UsbPhy*)
+    *memcpy*.o(.text*) *memmove*.o(.text*) *memchr*.o(.text*) *memcmp*.o(.text*) *memset*.o(.text*)
+    *_aeabi_uldivmod.o(.text*) *_udivmoddi4.o(.text*) *_dvmd_tls.o(.text*)
+    *(.rodata.*rates* .text.*find_rate*)
     *(.text.OSA_EnterCritical .text.OSA_ExitCritical)
     *(.text.*uac*encode* .text.*ByteQueue* .text.*atomic*load*)
 
@@ -49,3 +61,7 @@ ASSERT(USB_OTG1_IRQHandler < __ram_function_end__ && DMA15_IRQHandler < __ram_fu
        "USB and DMA IRQs must run from ITCM")
 ASSERT(USB_DeviceEhciIsrFunction < __ram_function_end__ && USB_DeviceRecvRequest < __ram_function_end__,
        "USB transfer handling must run from ITCM")
+ASSERT(HardFault_Handler < __ram_function_end__ && SysTick_Handler < __ram_function_end__
+       && DMA_ERROR_IRQHandler < __ram_function_end__ && LPUART1_IRQHandler < __ram_function_end__
+       && GPIO1_Combined_0_15_IRQHandler < __ram_function_end__ && GPIO1_Combined_16_31_IRQHandler < __ram_function_end__
+       && SAI1_IRQHandler < __ram_function_end__, "Flash-busy interrupt outside ITCM")

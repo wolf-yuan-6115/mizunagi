@@ -24,6 +24,7 @@ void firmware_main()
     Console console(board, usb, playback);
 
     board.initialize();
+    hid::initialize(usb.state().rate);
     uart::initialize();
 #if MIZUNAGI_USB_CDC
     logging::set_mirror([](std::span<const char> line) { UsbAudio::cdc().mirror(line); });

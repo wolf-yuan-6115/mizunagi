@@ -51,6 +51,7 @@ public:
     void initialize();
 
     static std::uint32_t milliseconds();
+    static void storage_timeout();
     static std::uint64_t uptime_milliseconds(); // Foreground snapshot of both tick counters.
     bool jack_confirmed();
     static bool button_pressed(unsigned pin);
@@ -71,6 +72,8 @@ public:
     void capture_lock_loss(std::uint32_t qualified_lock) override;
     bool data_ready() const override;
     bool accepting() const { return accepting_.load(std::memory_order_acquire); }
+    void suppress(bool enable);
+    bool suppressed() const { return suppression_.load(std::memory_order_acquire) == 4; }
     void amp_off() override;
     AmpEnable amp_on(std::uint32_t interlock, std::uint32_t qualified_lock) override;
 
@@ -115,6 +118,7 @@ private:
     AudioTiming timing_;
     const char* volatile fault_cause_{};
     JackDetect jack_;
+    std::atomic<unsigned> suppression_{};
     std::atomic<bool> accepting_{};
     std::atomic<bool> primed_{};
     unsigned block_frames_{};

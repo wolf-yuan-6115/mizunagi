@@ -81,7 +81,7 @@ UsbAudio::UsbAudio(Board& board, Volume& volume, uac::Identity identity, std::ui
     change_stream();
 }
 
-bool UsbAudio::start()
+__attribute__((section(".foreground"))) bool UsbAudio::start()
 {
     usb_instance = this;
     usb_phy_config_struct_t calibration{0x0c, 0x06, 0x06};
@@ -212,7 +212,7 @@ UsbDisplayState UsbAudio::display_state(std::uint32_t now)
     return {link, volume_.muted(), meter_.sample(now, led_refresh_ms), std::exchange(display_activity_, false)};
 }
 
-PlaybackRequest UsbAudio::request() const
+__attribute__((section(".foreground"))) PlaybackRequest UsbAudio::request() const
 {
     InterruptGuard guard;
     const bool stream = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && alternate_;

@@ -11,6 +11,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_executable(mizunagi_tests
         tests/main.cpp
         tests/audio_test.cpp
+        tests/journal_test.cpp
         tests/equalizer_test.cpp
         tests/controls_test.cpp
         tests/leds_test.cpp
@@ -19,6 +20,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         tests/playback_test.cpp
         src/audio/audio.cpp
         src/audio/equalizer.cpp
+    src/audio/journal.cpp
         src/audio/filter.cpp
         src/controls/controls.cpp
         src/usb/descriptors.cpp
@@ -57,8 +59,10 @@ add_executable(mizunagi.elf
     src/core/main.cpp
     src/audio/audio.cpp
     src/audio/equalizer.cpp
+    src/audio/journal.cpp
     src/audio/filter.cpp
     src/board/board.cpp
+    src/board/nor.cpp
     src/console/console.cpp
     src/controls/controls.cpp
     src/controls/led.cpp
@@ -114,6 +118,7 @@ target_compile_definitions(mizunagi.elf PRIVATE
     __START=Mizunagi_Start __STARTUP_CLEAR_BSS=1
 )
 target_compile_options(mizunagi.elf PRIVATE
+    -fstack-usage
     -ffunction-sections -fdata-sections
     $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-fno-exceptions;-fno-rtti;-fno-threadsafe-statics;-fno-use-cxa-atexit>
 )
@@ -130,6 +135,7 @@ endif()
 configure_file(cmake/mizunagi.ld.in "${linker}" @ONLY)
 set_property(TARGET mizunagi.elf APPEND PROPERTY LINK_DEPENDS "${linker}")
 target_link_options(mizunagi.elf PRIVATE
+    -Wl,--emit-relocs
     -nostartfiles --specs=nano.specs --specs=nosys.specs
     "-T${linker}" "-Wl,--gc-sections,-Map=${CMAKE_CURRENT_BINARY_DIR}/mizunagi.map"
 )
@@ -150,3 +156,10 @@ add_custom_target(firmware_memory_usage ALL
     COMMENT "Reporting firmware memory usage"
     VERBATIM
 )
+if(MIZUNAGI_ITCM)
+    set_property(TARGET mizunagi.elf APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_ram.py")
+    add_custom_command(TARGET mizunagi.elf POST_BUILD
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_ram.py"
+                "${CMAKE_READELF}" "$<TARGET_FILE:mizunagi.elf>"
+        VERBATIM)
+endif()
