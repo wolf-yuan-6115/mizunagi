@@ -9,6 +9,8 @@ namespace mizunagi::hid {
 using Byte = std::uint8_t;
 using Word = std::uint32_t;
 constexpr Byte revision = 1, feature = 0x10, report_bytes = 64;
+constexpr Byte vu_report_id = 2, spectrum_report_id = 3;
+
 enum Opcode : Byte {
     caps = 1,
     diagnostic,
@@ -55,6 +57,8 @@ inline void write(Byte* p, Word n, unsigned width = 4)
 }
 
 struct Report : std::array<Byte, report_bytes> {
+    Opcode opcode() const { return static_cast<Opcode>((*this)[2]); }
+    Byte page() const { return (*this)[13]; }
     Word id() const { return read(data() + 4); }
     Word session() const { return read(data() + 8); }
     const Byte* payload() const { return data() + 16; }
@@ -62,10 +66,10 @@ struct Report : std::array<Byte, report_bytes> {
     void put(unsigned offset, Word n, unsigned width = 4)
     {
         write(payload() + offset, n, width);
-        if (offset + width > at_length())
+        if (offset + width > payload_length())
             (*this)[12] = offset + width;
     }
-    Byte at_length() const { return (*this)[12]; }
+    Byte payload_length() const { return (*this)[12]; }
     Report reply(Status s = ok) const;
     Status validate() const;
 };

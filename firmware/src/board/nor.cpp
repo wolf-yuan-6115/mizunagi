@@ -1,9 +1,12 @@
-#include "audio/journal.hpp"
+#include "nor.hpp"
 #include "board.hpp"
 #include "fsl_device_registers.h"
 
 #ifdef MIZUNAGI_ITCM
-namespace mizunagi::eq {
+namespace mizunagi::nor {
+using eq::Page;
+using eq::Word;
+
 namespace {
 constexpr Word errors = FLEXSPI_INTR_IPCMDERR_MASK | FLEXSPI_INTR_IPCMDGE_MASK | FLEXSPI_INTR_SEQTIMEOUT_MASK;
 
@@ -55,7 +58,6 @@ void flush()
     __DSB();
     __ISB();
 }
-} // namespace
 
 // ROM only needs the AHB read sequence. Install and verify the four
 // IP sequences independently, leaving the active XIP sequence untouched.
@@ -93,9 +95,9 @@ bool initialize_nor()
 
 bool program(unsigned page, const Page* data)
 {
-    if (page >= 2 * pages || (!data && page % pages))
+    if (page >= 2 * eq::pages || (!data && page % eq::pages))
         return false;
-    const Word offset = 0x1fe000 + 256 * page;
+    const Word offset = settings_offset + sizeof(Page) * page;
     const auto start = Board::milliseconds();
     bool timed_out = false;
     // Block speculative XIP reads while the NOR cannot serve AHB traffic.
@@ -128,5 +130,12 @@ bool program(unsigned page, const Page* data)
     SCB_InvalidateDCache_by_Addr(reinterpret_cast<void*>(0x60000000 + offset), data ? 256 : 4096);
     return success;
 }
-} // namespace mizunagi::eq
+} // namespace
+
+eq::Journal::Write initialize_writer()
+{
+    return initialize_nor() ? program : nullptr;
+}
+
+} // namespace mizunagi::nor
 #endif

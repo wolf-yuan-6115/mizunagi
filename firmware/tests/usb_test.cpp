@@ -3,6 +3,7 @@
 #include "audio/audio.hpp"
 #include "common/byte_queue.hpp"
 #include "console/console_line.hpp"
+#include "usb/capabilities.hpp"
 #include "usb/descriptors.hpp"
 #include "console/uart_rx.hpp"
 #include "usb/usb_vbus.hpp"
@@ -115,6 +116,59 @@ void descriptor_test()
     }
     assert(uac::clock_range(0x80, range) == 14);
     assert(uac::decode(std::span{range}.subspan(2, 4)) == 384000);
+}
+
+void hid_capability_test()
+{
+    using namespace hid;
+    Capabilities device{
+        .identity = {0x1209, 1, 500},
+        .rate_mask = 0xa5,
+        .amp_enabled = true,
+        .qualified = false,
+        .supports_writes = true,
+    };
+    auto query = [&](Byte page, Capabilities::Availability state = {}) {
+        Report request{feature, revision, caps, 0, 1};
+        request[13] = page;
+        assert(request.validate() == ok);
+        auto reply = request.reply();
+        device.encode(reply, state);
+        assert(reply.opcode() == caps && reply.page() == page && reply[14] == 3);
+        return reply;
+    };
+
+    auto info = query(0, {.high_speed = true, .pcm_ready = true, .can_save = true});
+    const auto* p = info.payload();
+    assert(p[0] == 0x1f && p[1] == 0x1f && p[2] == 1 && p[3] == MIZUNAGI_USB_CDC);
+    assert(p[4] == 0xa5 && p[5] == 64 && p[6] == 1 && p[7] == 1);
+    assert(read(p + 8, 2) == 0x1209 && read(p + 10, 2) == 1);
+    assert(query(0, {true, false, true}).payload()[1] == 0x13);
+    assert(query(0, {false, true, true}).payload()[1] == 0x13);
+    assert(query(0, {true, true, false}).payload()[1] == 0x0f);
+
+    auto limits = query(1);
+    p = limits.payload();
+    assert(limits.payload_length() == 48);
+    for (unsigned i = 0; i < rates.size(); ++i)
+        assert(read(p + i * 4) == rates[i].hz);
+    assert(p[32] == 5 && p[33] == 10 && p[34] == 0x3f && p[35] == 10);
+    assert(read(p + 36, 2) == 20 && read(p + 38, 2) == 20000);
+    assert(read(p + 40, 2) == 1000 && read(p + 42, 2) == 1200);
+    assert(std::int16_t(read(p + 44, 2)) == -3000 && read(p + 46, 2) == 600);
+
+    auto meters = query(2);
+    p = meters.payload();
+    assert(meters.payload_length() == 23 && read(p, 2) == 500 && read(p + 2, 2) == 1500);
+    assert(p[4] == 3 && p[5] == 30 && p[6] == 96 && p[7] == 2);
+    assert(read(p + 8, 2) == 20 && read(p + 10, 2) == 20000 && read(p + 12, 2) == 300);
+    assert(std::int16_t(read(p + 14, 2)) == -12000 && p[16] == 50 && p[17] == 100 && p[18] == 100);
+    assert(p[19] == 2 && p[20] == 3 && p[21] == 1 && p[22] == 0);
+
+    device.qualified = true;
+    device.supports_writes = false;
+    info = query(0, {true, true, true});
+    assert(info.payload()[0] == 0x0f && info.payload()[1] == 0x0f && query(2).payload()[22] == 0x0f);
 }
 
 void hid_command_test()
@@ -337,6 +391,7 @@ void vbus_dip_test()
 void test_usb()
 {
     descriptor_test();
+    hid_capability_test();
     hid_command_test();
 #if MIZUNAGI_USB_CDC
     cdc_request_test();

@@ -9,8 +9,9 @@ Settings settings;
 bool Band::valid() const
 {
     const bool shelf = type == low_shelf || type == high_shelf;
-    return enabled <= 1 && type <= notch && hz >= 20 && hz <= 20000 && q >= 10 && q <= (shelf ? 100 : 1000) &&
-           gain >= -1200 && gain <= 1200 && (type < low_pass || gain == 0);
+    return enabled <= 1 && type <= notch && hz >= min_hz && hz <= max_hz &&
+           q >= min_q && q <= (shelf ? max_slope : max_q) &&
+           gain >= -max_band_gain && gain <= max_band_gain && (type < low_pass || gain == 0);
 }
 
 void Band::encode(Byte* p) const
@@ -30,7 +31,8 @@ Band Band::decode(const Byte* p)
 
 bool Profile::valid() const
 {
-    return manual <= 1 && gain >= -3000 && gain <= 600 && std::ranges::all_of(bands, &Band::valid);
+    return manual <= 1 && gain >= min_preamp && gain <= max_preamp &&
+           std::ranges::all_of(bands, &Band::valid);
 }
 
 namespace {
@@ -92,7 +94,7 @@ bool Processor::prepare(const Profile& profile, Word rate, bool live)
         return false;
     auto& bank = banks_[active_ ^ 1];
     bank.count = 0;
-    Response responses[10];
+    Response responses[band_count];
     for (const auto& b : profile.bands) {
         if (!b.enabled || (b.type < low_pass && !b.gain))
             continue;
@@ -149,7 +151,7 @@ hid::Status command(const hid::Report& r, hid::Report& out, Word rate, bool live
     auto& s = settings;
     const auto* p = r.payload();
     out.put(0, s.version);
-    if (r[2] == hid::eq_state) {
+    if (r.opcode() == hid::eq_state) {
         out.put(4, s.active, 1);
         out.put(5, s.startup, 1);
         out.put(6, s.dirty(), 1);
@@ -162,8 +164,8 @@ hid::Status command(const hid::Report& r, hid::Report& out, Word rate, bool live
         out.put(24, processor.changing(), 1);
         return hid::ok;
     }
-    if (r[2] == hid::read_profile) {
-        if (*p > 5)
+    if (r.opcode() == hid::read_profile) {
+        if (*p > profile_count)
             return hid::invalid;
         const auto& profile = *p ? s.slots[*p - 1] : s.working;
         out[14] = 2;
@@ -171,7 +173,7 @@ hid::Status command(const hid::Report& r, hid::Report& out, Word rate, bool live
         out.put(5, profile.manual, 1);
         out.put(6, profile.gain, 2);
         for (unsigned i = 0; i < 5; ++i)
-            profile.bands[5 * r[13] + i].encode(out.payload() + 8 + i * 8);
+            profile.bands[5 * r.page() + i].encode(out.payload() + 8 + i * 8);
         out[12] = 48;
         return hid::ok;
     }
@@ -179,16 +181,16 @@ hid::Status command(const hid::Report& r, hid::Report& out, Word rate, bool live
         return hid::stale;
     auto candidate = s.working;
     auto slot = s.active;
-    if (r[2] == hid::select_profile) {
+    if (r.opcode() == hid::select_profile) {
         slot = p[4];
-        if (!slot || slot > 5)
+        if (!slot || slot > profile_count)
             return hid::invalid;
         candidate = s.slots[slot - 1];
-    } else if (r[2] == hid::preview) {
-        if (!p[4] && r[12] == 8) {
+    } else if (r.opcode() == hid::preview) {
+        if (!p[4] && r.payload_length() == 8) {
             candidate.manual = p[5];
             candidate.gain = std::int16_t(hid::read(p + 6, 2));
-        } else if (p[4] && p[4] <= 10 && r[12] == 13) {
+        } else if (p[4] && p[4] <= band_count && r.payload_length() == 13) {
             candidate.bands[p[4] - 1] = Band::decode(p + 5);
         } else
             return hid::invalid;

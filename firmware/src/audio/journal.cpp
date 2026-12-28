@@ -22,13 +22,13 @@ Profile decode(const Page& p)
     Profile profile;
     profile.manual = p[12];
     profile.gain = std::int16_t(hid::read(&p[13], 2));
-    for (unsigned i = 0; i < 10; ++i)
+    for (unsigned i = 0; i < band_count; ++i)
         profile.bands[i] = Band::decode(&p[15 + 8 * i]);
     return profile;
 }
 bool valid(const Page& p)
 {
-    if (hid::read(p.data()) != tag || hid::read(&p[252]) != crc(p) || p[5] < 1 || p[5] > 5)
+    if (hid::read(p.data()) != tag || hid::read(&p[252]) != crc(p) || p[5] < 1 || p[5] > profile_count)
         return false;
     if (p[4] == 0)
         return p[6] == 0;
@@ -72,7 +72,7 @@ void Journal::scan(Region region)
     active_ = migrating_ ? free_[1] > free_[0] : free_[0] == pages && free_[1] != pages;
     if (migrating_) {
         for (const auto i : latest_) {
-            if (i >= 0 && serial(region[i]) == serial_ && free_[i / pages] >= 6)
+            if (i >= 0 && serial(region[i]) == serial_ && free_[i / pages] >= std::size(latest_))
                 active_ = i / pages;
         }
     }
@@ -84,7 +84,7 @@ void Journal::load(Region region, Settings& s)
     s = Settings{};
     if (latest_[0] >= 0)
         s.startup = region[latest_[0]][5];
-    for (unsigned key = 1; key <= 5; ++key)
+    for (unsigned key = 1; key <= profile_count; ++key)
         if (latest_[key] >= 0)
             s.slots[key - 1] = decode(region[latest_[key]]);
     s.active = s.startup;
@@ -113,7 +113,7 @@ bool Journal::append(Region region, Write write, Page& p)
 
 hid::Status Journal::save(Region region, Write write, Settings& s, Byte startup)
 {
-    if (startup > 5 || !s.working.valid())
+    if (startup > profile_count || !s.working.valid())
         return hid::invalid;
     if (startup ? s.startup == startup : !s.dirty())
         return hid::ok;
@@ -127,7 +127,7 @@ hid::Status Journal::save(Region region, Write write, Settings& s, Byte startup)
         p[6] = 83;
         p[12] = s.working.manual;
         hid::write(&p[13], s.working.gain, 2);
-        for (unsigned i = 0; i < 10; ++i)
+        for (unsigned i = 0; i < band_count; ++i)
             s.working.bands[i].encode(&p[15 + 8 * i]);
     }
     if (!append(region, write, p))

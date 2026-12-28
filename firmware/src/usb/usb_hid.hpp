@@ -12,7 +12,6 @@ namespace mizunagi::hid {
 inline constexpr std::uint8_t in_endpoint = 0x86;
 inline constexpr std::uint8_t interface_string = 5;
 inline constexpr std::uint8_t command_report_id = 1;
-inline constexpr std::uint8_t input_report_id = 2;
 inline constexpr std::uint8_t reset_bytes = 2;
 inline constexpr unsigned descriptor_bytes = 25;
 
@@ -27,8 +26,8 @@ inline constexpr auto report_descriptor = std::to_array<std::uint8_t>({
     0x75, 0x08, 0x95, 0x01,       // One byte per report, after its ID
     0x85, command_report_id, 0x09, 0x02, 0xb1, 0x02, // Command feature report
     0x95, 63,
-    0x85, input_report_id, 0x09, 0x03, 0x81, 0x02,
-    0x85, 3, 0x09, 0x04, 0x81, 0x02,
+    0x85, vu_report_id, 0x09, 0x03, 0x81, 0x02,
+    0x85, spectrum_report_id, 0x09, 0x04, 0x81, 0x02,
     0x85, feature, 0x09, 0x05, 0xb1, 0x02,
     0xc0,
 });
@@ -40,6 +39,8 @@ inline constexpr std::array<std::uint8_t, 9> class_descriptor{
 static_assert(report_descriptor.size() < 256);
 
 enum class Request { invalid, set_feature, get_feature, set_command, get_command, get_input, set_idle, get_idle };
+
+constexpr bool is_input_report(unsigned id) { return id == vu_report_id || id == spectrum_report_id; }
 
 constexpr Request request(unsigned type, unsigned code, unsigned value, unsigned length)
 {
@@ -54,15 +55,15 @@ constexpr Request request(unsigned type, unsigned code, unsigned value, unsigned
         if (length == reset_bytes && value == (0x0300 | command_report_id)) {
             return Request::get_command;
         }
-        if (length == report_bytes && (value == 0x0102 || value == 0x0103)) {
+        if (length == report_bytes && (value >> 8) == 1 && is_input_report(value & 0xff)) {
             return Request::get_input;
         }
     }
     // Only indefinite idle is supported.
-    if (type == 0x21 && code == 0x0a && (value == 0 || value == input_report_id || value == 3) && length == 0) {
+    if (type == 0x21 && code == 0x0a && (value == 0 || is_input_report(value)) && length == 0) {
         return Request::set_idle;
     }
-    if (type == 0xa1 && code == 0x02 && (value == input_report_id || value == 3) && length == 1) {
+    if (type == 0xa1 && code == 0x02 && is_input_report(value) && length == 1) {
         return Request::get_idle;
     }
     return Request::invalid;

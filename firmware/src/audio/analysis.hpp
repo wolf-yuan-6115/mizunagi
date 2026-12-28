@@ -6,6 +6,8 @@
 namespace mizunagi::analysis {
 using hid::Byte;
 using hid::Word;
+constexpr unsigned frames_per_second = 30, spectrum_bands = 96, rms_ms = 300;
+
 struct Statistics {
     Word samples{};
     float squares[2]{}, peaks[2]{};
@@ -58,7 +60,7 @@ private:
     Word epochs_[2]{}, rate_{}, missed_{}, dropped_{}, frame_time_{}, fill_{};
     Byte active_{}, level_{9};
     float smooth_[2]{};
-    std::array<Byte, 96> levels_{};
+    std::array<Byte, spectrum_bands> levels_{};
 };
 extern Analyzer analyzer;
 } // namespace mizunagi::analysis

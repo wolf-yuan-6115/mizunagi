@@ -207,7 +207,7 @@ void Console::disconnect_hid()
 
 hid::Status Console::diagnostic(const hid::Work& work, hid::Report& out, std::uint32_t now)
 {
-    const auto page = work.request[13];
+    const auto page = work.request.page();
     out[14] = 8;
     const auto run = usb_.request();
     out.put(0, run.session);

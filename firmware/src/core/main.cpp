@@ -1,4 +1,3 @@
-#include "usb/control.hpp"
 #include "board/board.hpp"
 #include "console/console.hpp"
 #include "controls/controls.hpp"
@@ -6,6 +5,7 @@
 #include "console/log.hpp"
 #include "settings.hpp"
 #include "console/uart.hpp"
+#include "usb/control.hpp"
 #include "usb/usb_audio.hpp"
 
 #include "fsl_device_registers.h"
@@ -22,9 +22,10 @@ void firmware_main()
     VolumeButtons volume_buttons;
     DebouncedButton mode;
     Console console(board, usb, playback);
+    static hid::Control hid_control(usb, board, console);
 
     board.initialize();
-    hid::initialize(usb.state().rate);
+    hid_control.initialize();
     uart::initialize();
 #if MIZUNAGI_USB_CDC
     logging::set_mirror([](std::span<const char> line) { UsbAudio::cdc().mirror(line); });
@@ -98,7 +99,7 @@ void firmware_main()
         const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak,
                                           state.activity || plug_changed);
         leds.service(frame, state.link != DisplayLink::streaming && frame == LedFrame{});
-        hid::service(usb, board, console);
+        hid_control.service();
         console.service(Board::milliseconds());
         __WFI();
     }

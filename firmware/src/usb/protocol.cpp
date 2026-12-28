@@ -6,7 +6,8 @@ namespace mizunagi::hid {
 namespace {
 bool retain_result(const Report& r)
 {
-    return (r[2] == diagnostic && r[13] >= 3 && r[13] <= 6) || r[2] == save_profile || r[2] == set_startup;
+    return (r.opcode() == diagnostic && r.page() >= 3 && r.page() <= 6) ||
+           r.opcode() == save_profile || r.opcode() == set_startup;
 }
 } // namespace
 
@@ -28,7 +29,7 @@ Status Report::validate() const
     if (!id() || (*this)[3] || length > 48 || (*this)[14] || (*this)[15] ||
         std::any_of(payload() + length, end(), [](Byte b) { return b != 0; }))
         return invalid;
-    const auto op = (*this)[2];
+    const auto op = opcode();
     if (op < subscribe && session())
         return invalid;
     if (page && op != caps && op != diagnostic && op != read_profile)
@@ -106,10 +107,10 @@ bool Mailbox::submit(std::span<const Byte> bytes, Word now)
             }
             return true;
         }
-        if (r[2] == result && e.work.ticket == read(r.payload()))
+        if (r.opcode() == result && e.work.ticket == read(r.payload()))
             found = &e;
     }
-    if (r[2] == result) {
+    if (r.opcode() == result) {
         if (!found)
             response_[3] = expired;
         else {

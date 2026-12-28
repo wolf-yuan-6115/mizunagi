@@ -8,6 +8,13 @@ using hid::Byte;
 using hid::Word;
 
 enum Filter : Byte { peak, low_shelf, high_shelf, low_pass, high_pass, notch };
+
+// Q, shelf slope and gains use hundredths on the wire and in the journal.
+constexpr unsigned profile_count = 5, band_count = 10;
+constexpr int min_hz = 20, max_hz = 20000;
+constexpr int min_q = 10, max_q = 1000, max_slope = 100;
+constexpr int max_band_gain = 1200, min_preamp = -3000, max_preamp = 600;
+
 struct Band {
     Filter type{};
     Byte enabled{};
@@ -20,7 +27,7 @@ struct Band {
 };
 
 struct Profile {
-    std::array<Band, 10> bands{};
+    std::array<Band, band_count> bands{};
     Byte manual{};
     std::int16_t gain{};
     bool valid() const;
@@ -28,7 +35,7 @@ struct Profile {
 };
 
 struct Settings {
-    Profile slots[5]{}, working{};
+    Profile slots[profile_count]{}, working{};
     Byte active{1}, startup{1};
     Word version{1};
     bool dirty() const { return working != slots[active - 1]; }
@@ -52,7 +59,7 @@ private:
         State l, r;
     };
     struct Bank {
-        Section filters[10];
+        Section filters[band_count];
         unsigned count;
         float scale;
     } banks_[2]{};

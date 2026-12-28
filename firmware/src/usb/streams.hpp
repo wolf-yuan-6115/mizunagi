@@ -6,12 +6,13 @@ namespace mizunagi::hid {
 
 class Streams {
 public:
-    static constexpr Word ttl = 1500;
+    static constexpr Word heartbeat_ms = 500, ttl = 3 * heartbeat_ms;
     Status command(const Report& request, Report& response, Word now, bool high_speed, bool pcm);
     void expire(Word now);
     void reset();
     void discontinuity();
     Byte demand() const;
+    Byte sources() const { return (source(0) | source(1) << 1) & demand(); }
     Byte source(unsigned i) const { return stream_[i].source; }
     Word epoch(unsigned i) const { return stream_[i].epoch; }
     Word drops() const { return dropped_; }

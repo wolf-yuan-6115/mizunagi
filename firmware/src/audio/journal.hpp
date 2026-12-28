@@ -22,7 +22,7 @@ public:
 private:
     void scan(Region region);
     bool append(Region region, Write write, Page& data);
-    int latest_[6]{};
+    int latest_[profile_count + 1]{};
     Word serial_{};
     unsigned free_[2]{}, active_{};
     bool recovered_{}, blank_{}, migrating_{};

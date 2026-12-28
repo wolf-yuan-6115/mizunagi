@@ -54,10 +54,10 @@ void Streams::expire(Word now)
 Status Streams::command(const Report& r, Report& out, Word now, bool high_speed, bool pcm)
 {
     expire(now);
-    const auto op = r[2];
+    const auto op = r.opcode();
     const bool start = op == subscribe || op == once;
-    const Byte mask = r.payload()[0], sources = r.payload()[1];
-    if (op != release && (!mask || mask > 3 || (sources & ~mask)))
+    const Byte mask = r.payload()[0], requested_sources = r.payload()[1];
+    if (op != release && (!mask || mask > 3 || (requested_sources & ~mask)))
         return invalid;
     if (!high_speed)
         return unavailable;
@@ -81,7 +81,7 @@ Status Streams::command(const Report& r, Report& out, Word now, bool high_speed,
         const auto& s = stream_[i];
         if (op == ping && !s.subscribed)
             return expired;
-        if (start && (s.once || (op == once && s.subscribed)) && s.source != ((sources >> i) & 1))
+        if (start && (s.once || (op == once && s.subscribed)) && s.source != ((requested_sources >> i) & 1))
             return busy;
         if (op == once && s.once)
             return busy;
@@ -103,7 +103,7 @@ Status Streams::command(const Report& r, Report& out, Word now, bool high_speed,
         } else if (op == ping) {
             s.renewed = now;
         } else {
-            const Byte source = (sources >> i) & 1;
+            const Byte source = (requested_sources >> i) & 1;
             if (!(s.subscribed || s.once) || source != s.source)
                 invalidate(i);
             s.source = source;
@@ -121,7 +121,7 @@ Status Streams::command(const Report& r, Report& out, Word now, bool high_speed,
     if (!demand())
         owner_ = 0;
     out.put(0, demand(), 1);
-    out.put(1, (source(0) | source(1) << 1) & demand(), 1);
+    out.put(1, sources(), 1);
     out.put(2, ttl, 2);
     out[15] = pcm;
     return ok;
@@ -148,7 +148,7 @@ void Streams::publish(unsigned i, Word now, Byte flags, std::span<const Byte> le
     ++s.sequence;
     for (unsigned part = 0; part <= i; ++part) {
         auto& packet = s.packets[part];
-        packet = {Byte(2 + i), s.source, Byte(part), flags};
+        packet = {i == 0 ? vu_report_id : spectrum_report_id, s.source, Byte(part), flags};
         write(packet.data() + 4, owner_);
         write(packet.data() + 8, s.sequence);
         write(packet.data() + 12, now);

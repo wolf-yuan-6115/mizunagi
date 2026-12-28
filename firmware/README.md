@@ -68,7 +68,7 @@ The firmware checks the DAC mute bits and both attenuation registers after write
 
 ### USB HID controls
 
-**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. The [report definitions](src/usb/protocol.hpp) and [command dispatcher](src/usb/control.cpp) describe the revision 1 protocol. Diagnostics remain available with CDC disabled. For reboot or downloader entry, send the two-byte Feature report below.
+**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. See the [report definitions](src/usb/protocol.hpp), [capability pages](src/usb/capabilities.cpp) and [foreground command dispatcher](src/usb/control.cpp) for protocol revision 1. Diagnostics remain available with CDC disabled. For reboot or downloader entry, send the two-byte Feature report below.
 
 | Feature report bytes | Action |
 | --- | --- |
@@ -93,8 +93,8 @@ The local Arm GNU 16.2.0 MinSizeRel builds passed the image checks for all combi
 
 | ITCM build | Image | ITCM | DTCM | OCRAM |
 | --- | ---: | ---: | ---: | ---: |
-| CDC off | 78,272 | 22,528 | 25,064 | 62,464 |
-| CDC on | 80,984 | 24,576 | 28,208 | 63,584 |
+| CDC off | 78,180 | 22,528 | 25,080 | 62,464 |
+| CDC on | 80,884 | 24,576 | 28,224 | 63,584 |
 | Capacity | 2,088,960 | 32,768 | 32,768 | 65,536 |
 
 **Hardware qualification is pending.** Complete the following checks before enabling the qualification flag. Compare baseline and fully loaded playback at 44.1 and 384 kHz. Run the 30-minute high-rate soaks with both streams, rapid edits and diagnostics. Read diagnostic page 2 for stack margin and peak cycles, page 1 for USB and audio errors, and EQ state for analysis drops. At 384 kHz a 384-frame refill has about 400,000 cycles including preemption. Check actual 30 Hz delivery, suspend and disconnect, hardware fault response during writes, power-cut recovery and update retention. Measure the save gap from first attenuation through full recovery on I²S and analog output.

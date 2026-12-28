@@ -26,6 +26,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         src/audio/analysis.cpp
         src/audio/capture.cpp
         src/controls/controls.cpp
+        src/usb/capabilities.cpp
         src/usb/descriptors.cpp
         src/usb/usb_hid.cpp
         src/usb/protocol.cpp
@@ -73,6 +74,7 @@ add_executable(mizunagi.elf
     src/controls/led.cpp
     src/console/log.cpp
     src/console/uart.cpp
+    src/usb/capabilities.cpp
     src/usb/descriptors.cpp
     src/usb/usb_audio.cpp
     src/usb/control.cpp

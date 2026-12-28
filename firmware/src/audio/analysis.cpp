@@ -15,7 +15,7 @@ float window[n];
 unsigned positions[octaves], first;
 struct Range {
     Byte octave, begin, end;
-} ranges[96];
+} ranges[spectrum_bands];
 
 // Symmetric half-band FIR. Even offsets except the centre vanish. The last
 // conversion into the 44.1/48 kHz octave has the narrowest transition.
@@ -85,14 +85,14 @@ void fft()
 
 bool Analyzer::Timer::due(Word now, Word& missed)
 {
-    const auto count = (now - start) * 30 / 1000;
+    const auto count = (now - start) * frames_per_second / 1000;
     if (count == frames)
         return false;
     missed += count - frames - 1;
     frames = count;
-    if (frames >= 30) {
-        start += frames / 30 * 1000;
-        frames %= 30;
+    if (frames >= frames_per_second) {
+        start += frames / frames_per_second * 1000;
+        frames %= frames_per_second;
     }
     return true;
 }
@@ -132,7 +132,7 @@ void Analyzer::vu(hid::Streams& streams, Statistics stats, Word now)
         return;
     }
     Byte data[5]{};
-    const float alpha = 1 - std::exp(-float(stats.samples) / (.3f * rate_));
+    const float alpha = 1 - std::exp(-float(stats.samples) / (rms_ms / 1000.f * rate_));
     for (unsigned i = 0; i < 2; ++i) {
         smooth_[i] += alpha * (stats.squares[i] / stats.samples - smooth_[i]);
         data[i] = level(smooth_[i]);
@@ -170,7 +170,7 @@ void Analyzer::reset_spectrum(Word rate)
         }
     }
     float edge = 20;
-    for (unsigned i = 0; i < 96; ++i) {
+    for (unsigned i = 0; i < spectrum_bands; ++i) {
         const float high = edge * 1.07460782832f; // 1000^(1/96)
         unsigned octave = 0;
         while (octave + 1 < octaves && high * (2u << octave) <= .32f * rate)
@@ -219,7 +219,7 @@ void Analyzer::transform(unsigned o)
     }
     fft();
     auto norm = [](Pair x) { return x.l * x.l + x.r * x.r; };
-    for (unsigned i = 0; i < 96; ++i) {
+    for (unsigned i = 0; i < spectrum_bands; ++i) {
         const auto range = ranges[i];
         if (range.octave != o)
             continue;
