@@ -14,7 +14,9 @@
     *usb_device_ch9.c.obj(.text.* .rodata*)
     *usb_audio.cpp.obj(.text.* .rodata*)
     *usb_cdc.cpp.obj(.text.* .rodata*)
-    *usb_hid.cpp.obj(.text.* .rodata*)
+    /* The HID dispatcher stays in flash. Only the IRQ-side reset and
+       mailbox paths need to run while NOR is busy. */
+    *hid_reset.cpp.obj(.text.* .rodata*)
     *protocol.cpp.obj(.text.* .rodata*)
     *descriptors.cpp.obj(.text.* .rodata*)
     *uart.cpp.obj(.text.LPUART1_IRQHandler .text.*UartRx*)

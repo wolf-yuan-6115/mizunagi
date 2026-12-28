@@ -1,4 +1,3 @@
-#include "usb/control.hpp"
 #include "board/board.hpp"
 #include "console/console.hpp"
 #include "controls/controls.hpp"
@@ -7,6 +6,7 @@
 #include "settings.hpp"
 #include "console/uart.hpp"
 #include "usb/usb_audio.hpp"
+#include "usb/usb_hid.hpp"
 
 #include "fsl_device_registers.h"
 
