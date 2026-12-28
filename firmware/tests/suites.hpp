@@ -3,6 +3,7 @@
 namespace mizunagi::tests {
 
 void test_audio();
+void test_analysis();
 void test_journal();
 void test_equalizer();
 void test_controls();

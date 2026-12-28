@@ -33,6 +33,7 @@
 
     /* PCM, feedback and the board-side refill and safety interrupt paths. */
     *filter.cpp.obj(.text.*)
+    *capture.cpp.obj(.text.* .rodata*)
     *audio.cpp.obj(.text.*PcmRing* .text.*Feedback* .text.*StereoPeak*)
     *board.cpp.obj(.text.*IRQHandler .text.SysTick_Handler .text.*InterruptGuard*
                    .text.*audio_dma_complete* .text.*refill* .text.*receive*

@@ -11,6 +11,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_executable(mizunagi_tests
         tests/main.cpp
         tests/audio_test.cpp
+        tests/analysis_test.cpp
         tests/journal_test.cpp
         tests/equalizer_test.cpp
         tests/controls_test.cpp
@@ -20,8 +21,10 @@ if(NOT CMAKE_CROSSCOMPILING)
         tests/playback_test.cpp
         src/audio/audio.cpp
         src/audio/equalizer.cpp
-    src/audio/journal.cpp
+        src/audio/journal.cpp
         src/audio/filter.cpp
+        src/audio/analysis.cpp
+        src/audio/capture.cpp
         src/controls/controls.cpp
         src/usb/descriptors.cpp
         src/usb/usb_hid.cpp
@@ -51,7 +54,7 @@ if(NOT EXISTS "${nanoprintf}/nanoprintf.h")
 endif()
 
 include(cmake/settings.cmake)
-set_source_files_properties(src/audio/filter.cpp PROPERTIES COMPILE_OPTIONS "-O3")
+set_source_files_properties(src/audio/filter.cpp src/audio/analysis.cpp src/audio/capture.cpp PROPERTIES COMPILE_OPTIONS "-O3")
 set(chapter9 "${sdk}/examples/usb_examples/usb_device_audio_speaker_lite/bm")
 set(osa "${sdk}/components/osa")
 
@@ -61,6 +64,8 @@ add_executable(mizunagi.elf
     src/audio/equalizer.cpp
     src/audio/journal.cpp
     src/audio/filter.cpp
+    src/audio/analysis.cpp
+    src/audio/capture.cpp
     src/board/board.cpp
     src/board/nor.cpp
     src/console/console.cpp

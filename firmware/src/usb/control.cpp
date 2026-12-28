@@ -1,3 +1,4 @@
+#include "audio/analysis.hpp"
 #include "audio/journal.hpp"
 #include "control.hpp"
 #include "streams.hpp"
@@ -95,7 +96,7 @@ void poll_input(UsbAudio& usb)
 
 void capabilities(Report& out, UsbState state, bool ready)
 {
-    constexpr Byte built = 3 | persistence;
+    constexpr Byte built = 15 | persistence;
     const Byte available = built & ((state.high_speed && ready) ? 0xff : 0xf3);
     out[14] = 3;
     switch (out[13]) {
@@ -132,6 +133,20 @@ void capabilities(Report& out, UsbState state, bool ready)
     case 2:
         out.put(0, 500, 2);
         out.put(2, 1500, 2);
+        out.put(4, 3, 1);
+        out.put(5, 30, 1);
+        out.put(6, 96, 1);
+        out.put(7, 2, 1);
+        out.put(8, 20, 2);
+        out.put(10, 20000, 2);
+        out.put(12, 300, 2);
+        out.put(14, -12000, 2);
+        out.put(16, 50, 1);
+        out.put(17, 100, 1);
+        out.put(18, 100, 1);
+        out.put(19, 2, 1);
+        out.put(20, 3, 1);
+        out.put(21, 1, 1);
         break;
     }
 }
@@ -200,6 +215,8 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
             if (work.request[2] == eq_state) {
                 out.put(25, journal.blank() | journal.recovered() << 1 | journal.full() << 2, 1);
                 out.put(26, streams.drops());
+                out.put(30, analysis::capture.drops());
+                out.put(34, analysis::analyzer.missed());
             }
             break;
         case subscribe:
@@ -218,6 +235,28 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
             UsbAudio::mailbox.complete(work.ticket, out, now);
         }
     }
+    auto& analyzer = analysis::analyzer;
+    auto& capture = analysis::capture;
+    const auto reset = analyzer.configure(streams, ready ? request.rate->hz : 0, now);
+    if (reset) {
+        const auto sources = streams.source(0) | streams.source(1) << 1;
+        InterruptGuard guard;
+        capture.configure(analyzer.active(), sources, reset);
+    }
+    if (!ready) {
+        for (unsigned i = 0; i < 2; ++i)
+            if ((reset & streams.demand()) & (1u << i))
+                streams.publish(i, now, 0, {});
+    }
+    if (analyzer.vu_due(now)) {
+        analysis::Statistics stats;
+        {
+            InterruptGuard guard;
+            stats = capture.take();
+        }
+        analyzer.vu(streams, stats, now);
+    }
+    analyzer.service(streams, now);
     poll_input(usb);
 }
 } // namespace mizunagi::hid

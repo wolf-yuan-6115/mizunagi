@@ -1,3 +1,4 @@
+#include "audio/analysis.hpp"
 #include "audio/equalizer.hpp"
 #include "board.hpp"
 #include "console/log.hpp"
@@ -487,7 +488,11 @@ bool Board::refill(std::span<StereoFrame> block)
         return false;
     }
     const auto copied = pcm.read(block);
-    eq::processor.process(block.first(copied));
+    auto samples = block.first(copied);
+    analysis::capture.push(samples, 0);
+    const auto l = eq::processor.clips(0), r = eq::processor.clips(1);
+    eq::processor.process(samples);
+    analysis::capture.push(samples, 1, (l != eq::processor.clips(0)) | ((r != eq::processor.clips(1)) << 1));
 
     // USB or a safety interrupt may have stopped this stream mid-copy.
     // Serialize just the ready/fault decision with silence().

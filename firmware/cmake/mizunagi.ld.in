@@ -71,6 +71,7 @@ SECTIONS
     .dma (NOLOAD) : ALIGN(2048)
     {
         __dma_start__ = .;
+        *usb_device_ehci.c.obj(NonCacheable)
         *(NonCacheable .dma .dma.*)
         /* The SDK Chapter 9 handlers DMA GET_STATUS and GET_INTERFACE from this word. */
         . = ALIGN(32);
