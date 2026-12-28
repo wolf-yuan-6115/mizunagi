@@ -26,9 +26,9 @@ The firmware image is `build/firmware/mizunagi.bin`. The ELF and map file are in
 
 `just build` reports flash and RAM usage on every successful run. Flash usage is the binary image size, including boot headers and padding. RAM usage includes the reserved 8 KiB stack in DTCM, DMA buffers in OCRAM and the runtime vectors and code in ITCM. Each region has its own capacity limit.
 
-By default, reset runs from flash and the SDK copies the USB controller, PCM, feedback and timing-critical interrupt code into the existing 32 KiB ITCM bank. Startup copies the vector table into ITCM before enabling the audio and USB peripherals. The ROM boot table remains at flash offset `0x2000`. Some paths, including setup, diagnostics and fault handling, still access flash.
+By default, reset runs from flash and the SDK copies the USB controller, PCM, feedback and timing-critical interrupt code into the existing 32 KiB ITCM bank. Startup copies the vector table into ITCM before enabling the audio and USB peripherals. The ROM boot table remains at flash offset `0x2000`. Foreground code normally runs from flash. The ITCM build places the NOR writer, enabled interrupt paths and their direct dependencies in RAM. The [RAM check](tools/check_ram.py) rejects direct relocations from ITCM and initialized data into XIP. This static check cannot verify all runtime pointers or hardware timing.
 
-Use `just build -DMIZUNAGI_ITCM=OFF` for an XIP-only comparison or recovery image. Restore ITCM with `just build -DMIZUNAGI_ITCM=ON`. For a board comparison, keep the sample rate, CDC setting and workload the same. Check cold boot, USB enumeration and the `audio timing` maxima alongside the error counters in `audio stats`. The ITCM boot and playback checks are pending on hardware.
+Use `just build -DMIZUNAGI_ITCM=OFF` for an XIP-only comparison or recovery image. It can load saved settings and preview edits. It disables flash writes and reclamation. Restore ITCM with `just build -DMIZUNAGI_ITCM=ON`. For a board comparison, keep the sample rate, CDC setting and workload the same. Check cold boot, USB enumeration and the `audio timing` maxima alongside the error counters in `audio stats`. The ITCM boot and playback checks are pending on hardware.
 
 Every build streams firmware logs from LPUART1 TX on TP6 and accepts diagnostic commands on RX at TP7. Connect a 3.3 V UART adapter's RX to TP6, TX to TP7, and ground to TP2. Open the terminal at 115200 baud, 8N1, with flow control disabled. The boot message and USB startup failures are available before USB enumeration.
 
@@ -68,12 +68,36 @@ The firmware checks the DAC mute bits and both attenuation registers after write
 
 ### USB HID controls
 
-**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. Send a two-byte HID Feature report with report ID `0x01` followed by the command byte.
+**Mizunagi Controls** enumerates at both USB speeds. The vendor-defined collection uses usage page `0xFF31` and usage `0x01`. The [report definitions](src/usb/protocol.hpp) and [command dispatcher](src/usb/control.cpp) describe the revision 1 protocol. Diagnostics remain available with CDC disabled. For reboot or downloader entry, send the two-byte Feature report below.
 
 | Feature report bytes | Action |
 | --- | --- |
 | `01 01` | Shut down audio and reboot into Mizunagi. |
 | `01 02` | Shut down audio and enter the RT1011 ROM downloader. |
+
+### EQ and live meters
+
+Five slots each hold ten stereo-linked filters and an automatic or manual preamp. Start with `GET_EQ_STATE` and read both pages of working slot 0. Use `PREVIEW` to hear changes, then `SAVE_PROFILE` to keep them. Selecting a profile reloads the saved copy. `SET_STARTUP` persists the boot slot independently. Closing a client leaves the working EQ active.
+
+A single measurement client can request stereo RMS and peak levels and a 96-band, 20 Hz–20 kHz spectrum. Choose pre-EQ or post-EQ for each stream. Renew the desired mask every 500 ms. After 1,500 ms without renewal each stream stops independently. The local LED peak display remains separate. A one-shot needs no heartbeat.
+
+The settings journal occupies the last two 4 KiB sectors at flash offsets `0x1FE000` and `0x1FF000`. Each 256-byte page stores one profile or the startup choice with a generation and CRC-32. Boot selects the newest valid page per key. An empty slot defaults to flat. The linker, image checker and flasher reserve both sectors. A whole-chip erase deletes them.
+
+A normal save ramps PCM down, waits for the DMA handoff to zeros, programs and verifies one page, then ramps PCM up at the current position. The DAC mute state, stream, rails and amp request stay unchanged during a healthy save. A safety fault still overrides playback. An unchanged save skips the write. The device reclaims space with the audio rails off and playback closed. If the journal fills during continuous playback, keep the RAM edits and retry once space is available. The target gap below 10 ms requires a dummy-load measurement.
+
+### Verification and remaining board work
+
+Host tests compare all six filters against double-precision direct-form equations at all eight rates using impulse, step and sweep inputs. The largest absolute difference in the tested vectors was 0.000013937 of full scale against a threshold of 0.0001. Separate checks cover flat bypass, clipping, a ten-band combined boost, transitions and channel isolation. Simulated playback at each rate produced 60 VU frames and 60 complete spectra over two seconds. A half-scale 1 kHz sine in opposite stereo polarity measured −9 dBFS RMS and −6 dBFS peak. The spectrum distinguished 20.75 Hz and 22.4 Hz in adjacent bands in separate runs at 48 kHz. Results depend on bin alignment. The half-scale 20 Hz and 20 kHz edge probes measured −11 and −10 dBFS in their respective end bands.
+
+The local Arm GNU 16.2.0 MinSizeRel builds passed the image checks for all combinations of CDC, ITCM and single-pad or quad reads. The following sizes in bytes include the reserved 8 KiB stack. Regenerate the map and inspect compiler `.su` files for the chosen toolchain.
+
+| ITCM build | Image | ITCM | DTCM | OCRAM |
+| --- | ---: | ---: | ---: | ---: |
+| CDC off | 78,272 | 22,528 | 25,064 | 62,464 |
+| CDC on | 80,984 | 24,576 | 28,208 | 63,584 |
+| Capacity | 2,088,960 | 32,768 | 32,768 | 65,536 |
+
+**Hardware qualification is pending.** Complete the following checks before enabling the qualification flag. Compare baseline and fully loaded playback at 44.1 and 384 kHz. Run the 30-minute high-rate soaks with both streams, rapid edits and diagnostics. Read diagnostic page 2 for stack margin and peak cycles, page 1 for USB and audio errors, and EQ state for analysis drops. At 384 kHz a 384-frame refill has about 400,000 cycles including preemption. Check actual 30 Hz delivery, suspend and disconnect, hardware fault response during writes, power-cut recovery and update retention. Measure the save gap from first attenuation through full recovery on I²S and analog output.
 
 ## Flash via ROM USB
 
