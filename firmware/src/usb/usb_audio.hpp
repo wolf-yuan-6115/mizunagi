@@ -39,6 +39,11 @@ public:
     void detach_for_reset();
     bool request_serial_reboot() { return hid_commands_.request_reset(ResetTarget::application); }
     ResetTarget pending_reset() const { return hid_commands_.pending_reset(); }
+    static hid::Mailbox mailbox;
+    bool send_input(const hid::Report& report, unsigned generation);
+    void cancel_input();
+    bool input_pending() const { return input_pending_; }
+    unsigned deliveries() const { return deliveries_; }
     void irq();
     void sample_vbus();
     UsbDisplayState display_state(std::uint32_t now);
@@ -63,6 +68,9 @@ private:
 #if MIZUNAGI_USB_CDC
     static CdcAcm cdc_;
 #endif
+    static usb_status_t input_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
+    volatile bool input_pending_{};
+    volatile unsigned deliveries_{};
     static usb_status_t out_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
     static usb_status_t feedback_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);
     static usb_status_t status_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t*, void*);

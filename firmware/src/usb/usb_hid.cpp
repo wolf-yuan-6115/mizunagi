@@ -4,7 +4,7 @@ namespace mizunagi::hid {
 
 bool Commands::accept(std::span<const std::uint8_t> report)
 {
-    if (report.size() != report_bytes || report[0] != command_report_id) {
+    if (report.size() != reset_bytes || report[0] != command_report_id) {
         return false;
     }
 

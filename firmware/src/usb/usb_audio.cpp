@@ -32,11 +32,13 @@ void arm_vbus_latch()
 struct DmaBuffer {
     alignas(32) std::array<std::uint8_t, max_packet_bytes> out[2];
     alignas(32) std::array<std::uint8_t, uac::high_speed_bytes> setup_data;
+    alignas(32) hid::Report input;
     alignas(32) std::array<std::uint8_t, 4> feedback;
     alignas(32) std::array<std::uint8_t, uac::status_bytes> status;
 };
 
 __attribute__((section(".dma"))) DmaBuffer dma;
+static_assert(sizeof(dma.setup_data) >= 98 && sizeof(dma.setup_data) >= hid::report_descriptor.size());
 usb_setup_struct_t setup_packet;
 UsbAudio* usb_instance;
 
@@ -100,6 +102,36 @@ bool UsbAudio::start()
     return USB_DeviceRun(handle_) == kStatus_USB_Success;
 }
 
+hid::Mailbox UsbAudio::mailbox;
+
+bool UsbAudio::send_input(const hid::Report& report, unsigned generation)
+{
+    InterruptGuard guard;
+    if (input_pending_ || !configured_ || !vbus_ || suspended_ || resetting_ ||
+        mailbox.generation() != generation) return false;
+    dma.input = report;
+    input_pending_ = USB_DeviceSendRequest(handle_, hid::in_endpoint, dma.input.data(),
+                                           dma.input.size()) == kStatus_USB_Success;
+    return input_pending_;
+}
+
+void UsbAudio::cancel_input()
+{
+    InterruptGuard guard;
+    if (input_pending_ && USB_DeviceCancel(handle_, hid::in_endpoint) == kStatus_USB_Success)
+        input_pending_ = false;
+}
+
+usb_status_t UsbAudio::input_done(usb_device_handle, usb_device_endpoint_callback_message_struct_t* message,
+                                  void* context)
+{
+    auto& self = *static_cast<UsbAudio*>(context);
+    if (self.input_pending_ && message->length == hid::report_bytes)
+        self.deliveries_ = self.deliveries_ + 1;
+    self.input_pending_ = false;
+    return kStatus_USB_Success;
+}
+
 void UsbAudio::detach_for_reset()
 {
     NVIC_DisableIRQ(USB_OTG1_IRQn);
@@ -120,6 +152,8 @@ void UsbAudio::irq()
     const auto status = USB->USBSTS;
     if (status & USB_USBSTS_URI_MASK) {
         resetting_ = true;
+        mailbox.reset();
+        input_pending_ = false;
         board_.unsafe_stop();
     }
     if (status & USB_USBSTS_UEI_MASK) {
@@ -148,6 +182,8 @@ void UsbAudio::apply_vbus(bool valid, bool latched)
         counters.vbus_interruptions = counters.vbus_interruptions + 1;
         board_.unsafe_stop();
         display_interrupted_ = true;
+        mailbox.reset();
+        cancel_input();
 #if MIZUNAGI_USB_CDC
         cdc_.invalidate();
 #endif
@@ -211,6 +247,8 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
 {
     switch (event) {
     case kUSB_DeviceEventBusReset: {
+        mailbox.reset();
+        input_pending_ = false;
         counters.usb_resets = counters.usb_resets + 1;
         board_.unsafe_stop();
 #if MIZUNAGI_USB_CDC
@@ -233,6 +271,8 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
     case kUSB_DeviceEventSuspend:
         if (!suspended_) {
             suspended_ = true;
+            mailbox.reset();
+            cancel_input();
             board_.unsafe_stop();
             change_stream();
             return USB_DeviceSetStatus(handle, kUSB_DeviceStatusBusSuspend, nullptr);
@@ -283,7 +323,9 @@ usb_status_t UsbAudio::configure(unsigned config)
     if (config > 1) {
         return kStatus_USB_InvalidRequest;
     }
+    mailbox.reset();
     if (configured_) {
+        cancel_input();
         board_.unsafe_stop();
         close_stream();
         configured_ = false;
@@ -299,7 +341,7 @@ usb_status_t UsbAudio::configure(unsigned config)
     volume_changed_.store(false, std::memory_order_relaxed);
     if (config == 1) {
         const auto result = init_endpoint(hid::in_endpoint, hid::report_bytes, USB_ENDPOINT_INTERRUPT,
-                                          hid::interval(high_speed_), nullptr);
+                                          hid::interval(high_speed_), input_done);
         if (result != kStatus_USB_Success) {
             return result;
         }
@@ -447,7 +489,7 @@ hid::Request UsbAudio::hid_request(const usb_setup_struct_t& setup) const
 
 bool UsbAudio::valid_write(const usb_setup_struct_t& setup) const
 {
-    if (hid_request(setup) == hid::Request::set_command) {
+    if (hid_request(setup) == hid::Request::set_command || hid_request(setup) == hid::Request::set_feature) {
         return true;
     }
     if (!configured_ || !high_speed_ || !addressed_to_audio_control(setup, false) ||
@@ -470,6 +512,8 @@ bool UsbAudio::write_control(const usb_setup_struct_t& setup, std::span<const st
         return false;
     }
     switch (hid_request(setup)) {
+    case hid::Request::set_feature:
+        return mailbox.submit(data, Board::milliseconds());
     case hid::Request::set_command:
         if (!hid_commands_.accept(data)) {
             return false;
@@ -516,10 +560,13 @@ std::size_t UsbAudio::read_control(const usb_setup_struct_t& setup, std::span<st
     case hid::Request::get_command:
         buffer[0] = hid::command_report_id;
         buffer[1] = 0;
+        return hid::reset_bytes;
+    case hid::Request::get_feature:
+        std::ranges::copy(mailbox.response(), buffer.begin());
         return hid::report_bytes;
     case hid::Request::get_input:
-        buffer[0] = hid::input_report_id;
-        buffer[1] = 0;
+        std::fill_n(buffer.begin(), hid::report_bytes, 0);
+        buffer[0] = setup.wValue & 0xff;
         return hid::report_bytes;
     case hid::Request::get_idle:
         buffer[0] = 0;
