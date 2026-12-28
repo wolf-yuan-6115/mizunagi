@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { detentGain, isUsed, openHz } from '../device/bands'
 import type { Mizunagi, Snapshot, Source } from '../device/device'
 import { axisToHz, hzToAxis } from '../device/eq'
 import {
@@ -20,114 +21,145 @@ import { formatGain, formatHz } from './format'
 import { Slider } from './Slider'
 
 const SLOTS = Array.from({ length: PROFILES }, (_, i) => i + 1)
-const isUsed = (band: Band) => band.enabled || JSON.stringify(band) !== JSON.stringify(FLAT_BAND)
 
-export function Panel({ mizunagi, snapshot, selected, onSelect }: {
+export function Panel({ active, mizunagi, snapshot, selected, onSelect, onFocus, onSaved }: {
+  /** The panel stays mounted while it fades out. */
+  active: boolean
   mizunagi: Mizunagi
   snapshot: Snapshot
   selected: number | null
   onSelect: (band: number | null) => void
+  /** Band whose controls have keyboard focus, so that its puck shows it. */
+  onFocus: (band: number | null) => void
+  onSaved: () => void
 }) {
   const { eq, profile, saving } = snapshot
+  const list = useRef<HTMLUListElement>(null)
+
+  // Follows a selection made on the desk. On narrow screens the page would scroll the desk away.
+  useEffect(() => {
+    if (selected === null || !matchMedia('(width >= 860px)').matches) return
+    list.current?.querySelector('li:has([aria-expanded=true])')?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
+
   if (!eq || !profile) return null
   const free = profile.bands.findIndex((band) => !isUsed(band))
 
   const add = () => {
-    mizunagi.setBand(free, { ...FLAT_BAND, enabled: true })
+    mizunagi.setBand(free, { ...FLAT_BAND, enabled: true, hz: openHz(profile.bands) })
     onSelect(free)
+  }
+  const save = async () => {
+    const saved = await mizunagi.save()
+    if (saved) onSaved()
+    return saved
   }
 
   return (
-    <section className="panel" aria-label="Equalizer">
-      <Profiles mizunagi={mizunagi} snapshot={snapshot} onSwitch={() => onSelect(null)} />
+    <section className="panel" inert={!active} aria-label="Equalizer">
+      <Profiles mizunagi={mizunagi} snapshot={snapshot} onSave={save} onSwitch={() => onSelect(null)} />
 
-      <ul className="bands">
-        {profile.bands.map(
-          (band, index) =>
-            isUsed(band) && (
-              <li key={index} className={band.enabled ? undefined : 'off'}>
-                <div className="row">
-                  <button
-                    className="band"
-                    aria-expanded={selected === index}
-                    onClick={() => onSelect(selected === index ? null : index)}
-                  >
-                    <FilterIcon type={band.type} />
-                    <span className="sr-only">{FILTER_NAMES[band.type]}</span>
-                    <span>{formatHz(band.hz)}</span>
-                    <span>{hasGain(band.type) && formatGain(band.gain)}</span>
-                  </button>
-                  <input
-                    type="checkbox"
-                    className="switch"
-                    role="switch"
-                    aria-label={`${FILTER_NAMES[band.type]} at ${formatHz(band.hz)}`}
-                    checked={band.enabled}
-                    onChange={(event) => mizunagi.setBand(index, { enabled: event.currentTarget.checked })}
-                  />
-                </div>
-                {selected === index && (
-                  <Editor
-                    band={band}
-                    index={index}
-                    onChange={(patch) => mizunagi.setBand(index, patch)}
-                    onRemove={() => {
-                      mizunagi.setBand(index, FLAT_BAND)
-                      onSelect(null)
-                    }}
-                  />
-                )}
-              </li>
-            ),
+      <div className="scroll">
+        <ul ref={list} className="bands">
+          {profile.bands.map(
+            (band, index) =>
+              isUsed(band) && (
+                <li
+                  key={index}
+                  onFocus={(event) => event.target.matches(':focus-visible') && onFocus(index)}
+                  onBlur={() => onFocus(null)}
+                >
+                  <div className="row">
+                    <label className="puck" title={band.enabled ? 'Turn off' : 'Turn on'}>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-label={`${FILTER_NAMES[band.type]} at ${formatHz(band.hz)}`}
+                        checked={band.enabled}
+                        onChange={(event) => mizunagi.setBand(index, { enabled: event.currentTarget.checked })}
+                      />
+                      <span className="disc">
+                        <FilterIcon type={band.type} />
+                        <FilterIcon type={band.type} />
+                      </span>
+                    </label>
+                    <button
+                      className="band"
+                      aria-expanded={selected === index}
+                      onClick={() => onSelect(selected === index ? null : index)}
+                    >
+                      <span className="sr-only">{FILTER_NAMES[band.type]}</span>
+                      <span>{formatHz(band.hz)}</span>
+                      <span>{hasGain(band.type) && formatGain(band.gain)}</span>
+                    </button>
+                  </div>
+                  {selected === index && (
+                    <Editor
+                      band={band}
+                      index={index}
+                      onChange={(patch) => mizunagi.setBand(index, patch)}
+                      onRemove={() => {
+                        mizunagi.setBand(index, FLAT_BAND)
+                        onSelect(null)
+                      }}
+                    />
+                  )}
+                </li>
+              ),
+          )}
+        </ul>
+        {free >= 0 && (
+          <button className="add" onClick={add}>
+            Add band
+          </button>
         )}
-      </ul>
-      {free >= 0 && (
-        <button className="add" onClick={add}>
-          Add band
-        </button>
-      )}
 
-      <div className="preamp">
-        <div className="row">
-          <span>Auto preamp</span>
-          <span className="value">{profile.preamp === null && formatGain(eq.preamp)}</span>
-          <input
-            type="checkbox"
-            className="switch"
-            role="switch"
-            aria-label="Auto preamp"
-            checked={profile.preamp === null}
-            onChange={(event) => mizunagi.setPreamp(event.currentTarget.checked ? null : eq.preamp)}
-          />
+        <div className="preamp">
+          <div className="row">
+            <span>Auto preamp</span>
+            <span className="value">{profile.preamp === null && formatGain(eq.preamp)}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              role="switch"
+              aria-label="Auto preamp"
+              checked={profile.preamp === null}
+              onChange={(event) => mizunagi.setPreamp(event.currentTarget.checked ? null : eq.preamp)}
+            />
+          </div>
+          {profile.preamp !== null && (
+            <Slider
+              label="Preamp"
+              unit="dB"
+              value={profile.preamp}
+              min={MIN_PREAMP}
+              max={MAX_PREAMP}
+              digits={1}
+              origin={0}
+              catches={detentGain}
+              onChange={(preamp) => mizunagi.setPreamp(preamp)}
+            />
+          )}
         </div>
-        {profile.preamp !== null && (
-          <Slider
-            label="Preamp"
-            unit="dB"
-            value={profile.preamp}
-            min={MIN_PREAMP}
-            max={MAX_PREAMP}
-            digits={1}
-            onChange={(preamp) => mizunagi.setPreamp(preamp)}
-          />
-        )}
+
       </div>
 
       <div className="changes" inert={!eq.dirty}>
         <button onClick={() => void mizunagi.selectProfile(eq.active)} disabled={saving}>
           Revert
         </button>
-        <button className="primary" onClick={() => void mizunagi.save()} disabled={saving}>
-          Save
+        <button className="primary" onClick={() => void save()} disabled={saving}>
+          {saving ? 'Saving' : 'Save'}
         </button>
       </div>
     </section>
   )
 }
 
-function Profiles({ mizunagi, snapshot, onSwitch }: {
+function Profiles({ mizunagi, snapshot, onSave, onSwitch }: {
   mizunagi: Mizunagi
   snapshot: Snapshot
+  onSave: () => Promise<boolean>
   onSwitch: () => void
 }) {
   const { eq, saving, spectrumSource, build } = snapshot
@@ -149,7 +181,7 @@ function Profiles({ mizunagi, snapshot, onSwitch }: {
 
   return (
     <header className="profiles">
-      <fieldset disabled={saving}>
+      <fieldset className="keys" disabled={saving}>
         <legend className="sr-only">Profile</legend>
         {SLOTS.map((slot) => (
           <label key={slot}>
@@ -184,7 +216,7 @@ function Profiles({ mizunagi, snapshot, onSwitch }: {
         </fieldset>
         <fieldset disabled={saving}>
           <legend>Profile at power-on</legend>
-          <div className="slots">
+          <div className="keys">
             {SLOTS.map((slot) => (
               <label key={slot}>
                 <input
@@ -212,7 +244,7 @@ function Profiles({ mizunagi, snapshot, onSwitch }: {
           <div className="actions">
             <button>Cancel</button>
             <button onClick={() => load(target)}>Drop changes</button>
-            <button className="primary" onClick={() => void mizunagi.save().then((saved) => saved && load(target))}>
+            <button className="primary" onClick={() => void onSave().then((saved) => saved && load(target))}>
               Save
             </button>
           </div>
@@ -264,6 +296,8 @@ function Editor({ band, index, onChange, onRemove }: {
           min={-MAX_GAIN}
           max={MAX_GAIN}
           digits={1}
+          origin={0}
+          catches={detentGain}
           onChange={(gain) => onChange({ gain: Math.round(gain * 10) / 10 })}
         />
       )}

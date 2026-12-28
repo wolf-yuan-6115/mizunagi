@@ -1,8 +1,9 @@
+import { RoundedBox } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
-import { CatmullRomCurve3, type Group, MathUtils, type Mesh, type MeshStandardMaterial, Vector3 } from 'three'
+import { CatmullRomCurve3, type Group, type Mesh, type MeshStandardMaterial, Vector3 } from 'three'
+import { approach } from './motion'
 
-export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const OUT = 26 // Distance in mm from which a plug slides in
 
 const PLUGS = {
@@ -31,7 +32,7 @@ export function Cable({ kind, connected }: { kind: keyof typeof PLUGS; connected
   useFrame((_, delta) => {
     if (!group.current) return
     const target = Number(connected)
-    travel.current = reducedMotion.matches ? target : MathUtils.damp(travel.current, target, 7, Math.min(delta, 0.05))
+    travel.current = approach(travel.current, target, 7, delta)
     if (Math.abs(travel.current - target) < 0.001) travel.current = target
     const t = travel.current
     group.current.visible = t > 0
@@ -50,10 +51,9 @@ export function Cable({ kind, connected }: { kind: keyof typeof PLUGS; connected
     <group position={position} rotation-y={turn}>
       <group ref={group} visible={false}>
         {kind === 'usb' ? (
-          <mesh position={[6, 0, 0]} rotation-z={Math.PI / 2} scale={[0.52, 1, 1]}>
-            <capsuleGeometry args={[5.9, 4, 12, 32]} />
+          <RoundedBox args={[19, 6.6, 12.2]} radius={2.4} smoothness={6} position={[6, 0, 0]}>
             <meshStandardMaterial color="#17181a" roughness={0.55} />
-          </mesh>
+          </RoundedBox>
         ) : (
           <>
             <mesh position={[0.4, 0, 0]} rotation-z={Math.PI / 2}>

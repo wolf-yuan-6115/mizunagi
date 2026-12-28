@@ -1,32 +1,28 @@
-import { useCursor } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Color, DataTexture, FloatType, type Group, MathUtils, Plane, type Ray, RedFormat, ShaderMaterial, Vector3 } from 'three'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import { Color, DataTexture, FloatType, type Group, type Material, type Mesh, RedFormat, ShaderMaterial, Vector4 } from 'three'
+import { detentGain, isUsed } from '../device/bands'
 import type { Mizunagi } from '../device/device'
 import { axisToHz, hzToAxis, response } from '../device/eq'
-import { type Band, decibels, isShelf, MAX_GAIN, type Profile, SPECTRUM_BANDS } from '../device/protocol'
+import { decibels, FLAT_BAND, MAX_GAIN, type Profile, SPECTRUM_BANDS } from '../device/protocol'
+import { ACCENT, bandAt, gainToY, HEIGHT, hzToX, WIDTH } from './graph'
+import { WIDE } from './Framing'
 import { Label } from './Label'
+import { approach, reducedMotion } from './motion'
+import { Pucks, usePlane } from './Pucks'
+import { MAX_RINGS, Water } from './water'
 
-const WIDTH = 200
-const HEIGHT = 104
 const LABEL = 5.6
+const LABEL_OPACITY = 0.6
 const FLOOR_DB = -96
-const RANGE_DB = 16 // EQ gain at the top and bottom edges
 const CURVE_POINTS = 256
 const RELEASE = 9 // Fall rate of the levels, per second
-
-const ACCENT = '#6cb4ff'
 
 const TICKS = [
   [100, '100'],
   [1000, '1k'],
   [10000, '10k'],
 ] as const
-
-const gainToY = (gain: number) => HEIGHT * (0.5 + gain / (2 * RANGE_DB))
-// A shelf has half its gain at the set frequency, so its handle sits on the curve there.
-const handleScale = (band: Band) => (isShelf(band.type) ? 2 : 1)
-const hzToX = (hz: number) => WIDTH * (hzToAxis(hz) - 0.5)
 
 const yOf = (gain: number) => (gainToY(gain) / HEIGHT).toFixed(5)
 
@@ -50,6 +46,8 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D curve;
   uniform vec3 accent;
   uniform float showCurve;
+  uniform float reveal;
+  uniform vec4 rings[${MAX_RINGS}];
 
   float sampleRow(sampler2D row, float position, int count) {
     float p = clamp(position, 0.0, float(count - 1));
@@ -85,7 +83,20 @@ const fragmentShader = /* glsl */ `
     color = over(vec4(light, below * mix(0.04, 0.34, vUv.y)), color);
     color = over(vec4(light, stroke(vUv.y - level, 1.5) * 0.95), color);
 
+    // Rings run out from where a puck lands, spaced like the ripples on the lid.
+    vec2 spot = (vUv - vec2(0.5, 0.0)) * vec2(${WIDTH.toFixed(1)}, ${HEIGHT.toFixed(1)});
+    float waves = 0.0;
+    for (int i = 0; i < ${MAX_RINGS}; i++) {
+      float age = rings[i].z;
+      if (age < 0.0) continue;
+      float behind = 62.0 * rings[i].w * age - distance(spot, rings[i].xy);
+      float train = smoothstep(-3.0, 0.0, behind) * exp(-max(behind, 0.0) / 9.0);
+      waves += train * (0.5 + 0.5 * cos(behind * 1.1220)) * exp(-age * 3.6);
+    }
+    color = over(vec4(accent, min(waves, 1.0) * 0.55), color);
+
     color = over(vec4(accent, stroke(vUv.y - gain, 2.5) * showCurve), color);
+    color.a *= smoothstep(0.0, 0.12, reveal * 1.12 - vUv.y);
     // Dither the fill, which is dark enough to show bands.
     float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     color.a = clamp(color.a + (noise - 0.5) * 0.012 * step(0.001, color.a), 0.0, 1.0);
@@ -94,19 +105,27 @@ const fragmentShader = /* glsl */ `
   }
 `
 
-export function Spectrum({ mizunagi, editing, profile, rate, selected, onSelect }: {
+export function Spectrum({ mizunagi, editing, profile, rate, selected, focused, onSelect, saves }: {
   mizunagi: Mizunagi
-  /** Shows the EQ curve and its handles. */
+  /** Shows the EQ curve and its pucks. */
   editing: boolean
   profile: Profile
   rate: number
   selected: number | null
-  onSelect: (band: number) => void
+  /** Band whose button in the page has keyboard focus. */
+  focused: number | null
+  onSelect: (band: number | null) => void
+  saves: number
 }) {
   const plane = useRef<Group>(null)
-  const { levels, curve, material } = useMemo(() => {
+  const gains = useRef<Group>(null)
+  const narrow = useThree((state) => state.size.width < WIDE)
+  const label = narrow ? 10 : LABEL
+  const toPlane = usePlane(plane)
+  const { levels, curve, target, water, material } = useMemo(() => {
     const levels = row(SPECTRUM_BANDS)
     const curve = row(CURVE_POINTS)
+    const water = new Water(CURVE_POINTS, 0.5)
     const material = new ShaderMaterial({
       vertexShader,
       fragmentShader,
@@ -117,9 +136,11 @@ export function Spectrum({ mizunagi, editing, profile, rate, selected, onSelect 
         curve: { value: curve },
         accent: { value: new Color(ACCENT) },
         showCurve: { value: 0 },
+        reveal: { value: 0 },
+        rings: { value: Array.from({ length: MAX_RINGS }, () => new Vector4()) },
       },
     })
-    return { levels, curve, material }
+    return { levels, curve, target: new Float32Array(CURVE_POINTS).fill(0.5), water, material }
   }, [])
   useEffect(
     () => () => {
@@ -131,116 +152,89 @@ export function Spectrum({ mizunagi, editing, profile, rate, selected, onSelect 
   )
 
   useEffect(() => {
-    const points = curve.image.data as Float32Array
     for (let i = 0; i < CURVE_POINTS; i++) {
-      const gain = response(profile.bands, axisToHz(i / (CURVE_POINTS - 1)), rate)
-      points[i] = gainToY(gain) / HEIGHT
+      target[i] = gainToY(response(profile.bands, axisToHz(i / (CURVE_POINTS - 1)), rate)) / HEIGHT
     }
-    curve.needsUpdate = true
-  }, [curve, profile, rate])
+  }, [target, profile.bands, rate])
+
+  // A save runs out from the device.
+  useEffect(() => {
+    if (saves > 0 && !reducedMotion.matches) water.ring(0, 0, 3)
+  }, [water, saves])
 
   useFrame((_, delta) => {
     const shown = levels.image.data as Float32Array
     const latest = mizunagi.live.spectrum
     const fall = Math.exp(-RELEASE * delta)
     for (let i = 0; i < SPECTRUM_BANDS; i++) {
-      const target = latest ? Math.max(0, 1 - decibels(latest[i]) / FLOOR_DB) : 0
+      const level = latest ? Math.max(0, 1 - decibels(latest[i]) / FLOOR_DB) : 0
       // Rise in about two frames and fall slowly, so peaks stay readable.
-      shown[i] = target > shown[i] ? target + (shown[i] - target) * 0.35 : target + (shown[i] - target) * fall
+      shown[i] = level > shown[i] ? level + (shown[i] - level) * 0.35 : level + (shown[i] - level) * fall
     }
     levels.needsUpdate = true
 
-    const { showCurve } = material.uniforms
-    showCurve.value = MathUtils.damp(showCurve.value, Number(editing), 8, delta)
-  })
+    if (reducedMotion.matches) water.settle(target)
+    else water.step(target, delta)
+    ;(curve.image.data as Float32Array).set(water.height)
+    curve.needsUpdate = true
 
-  const drag = (index: number, band: Band, ray: Ray) => {
-    if (!plane.current) return
-    const point = ray
-      .clone()
-      .applyMatrix4(plane.current.matrixWorld.clone().invert())
-      .intersectPlane(new Plane(new Vector3(0, 0, 1)), new Vector3())
-    if (!point) return
-    const gain = (point.y / HEIGHT - 0.5) * 2 * RANGE_DB * handleScale(band)
-    mizunagi.setBand(index, { hz: axisToHz(point.x / WIDTH + 0.5), gain: Math.round(gain * 10) / 10 })
-  }
+    const { showCurve, reveal, rings } = material.uniforms
+    showCurve.value = approach(showCurve.value, Number(editing), 8, delta)
+    if (gains.current) {
+      gains.current.visible = showCurve.value > 0.01
+      for (const mesh of gains.current.children) {
+        ;((mesh as Mesh).material as Material).opacity = showCurve.value * LABEL_OPACITY
+      }
+    }
+    reveal.value = approach(reveal.value, 1, 3.5, delta)
+    ;(rings.value as Vector4[]).forEach((ring, i) => {
+      const { x, y, age, reach } = water.rings[i] ?? { x: 0, y: 0, age: -1, reach: 1 }
+      ring.set(x, y, age, reach)
+    })
+  })
 
   return (
     <group ref={plane}>
-      <mesh position-y={HEIGHT / 2} material={material}>
+      <mesh
+        position-y={HEIGHT / 2}
+        material={material}
+        onDoubleClick={(event) => {
+          const free = profile.bands.findIndex((band) => !isUsed(band))
+          const point = toPlane(event.ray)
+          if (!editing || free < 0 || !point) return
+          const { hz, gain } = bandAt(point)
+          mizunagi.setBand(free, { ...FLAT_BAND, enabled: true, hz, gain: detentGain(gain) })
+          onSelect(free)
+        }}
+      >
         <planeGeometry args={[WIDTH, HEIGHT]} />
       </mesh>
       {TICKS.map(([hz, text]) => (
-        <Label key={hz} text={text} height={LABEL} x={hzToX(hz)} y={HEIGHT + LABEL} opacity={0.5} />
+        <Label key={hz} text={text} height={label} x={hzToX(hz)} y={HEIGHT + label} opacity={LABEL_OPACITY} />
       ))}
-      {editing &&
-        [MAX_GAIN, 0, -MAX_GAIN].map((gain) => (
+      <group ref={gains} visible={false}>
+        {[MAX_GAIN, 0, -MAX_GAIN].map((gain) => (
           <Label
             key={gain}
             text={gain > 0 ? `+${gain}` : String(gain).replace('-', '\u2212')}
-            height={LABEL}
+            height={label}
             x={-WIDTH / 2 - 3}
             y={gainToY(gain)}
             align={1}
-            opacity={0.5}
+            opacity={0}
           />
         ))}
-      {profile.bands.map(
-        (band, index) =>
-          editing &&
-          band.enabled && (
-            <Handle
-              key={index}
-              x={hzToX(band.hz)}
-              y={gainToY(band.gain / handleScale(band))}
-              selected={selected === index}
-              onGrab={() => onSelect(index)}
-              onDrag={(ray) => drag(index, band, ray)}
-            />
-          ),
-      )}
-    </group>
-  )
-}
-
-function Handle({ x, y, selected, onGrab, onDrag }: {
-  x: number
-  y: number
-  selected: boolean
-  onGrab: () => void
-  onDrag: (ray: Ray) => void
-}) {
-  const [hovered, setHovered] = useState(false)
-  useCursor(hovered, 'grab')
-  return (
-    <group position={[x, y, 0.2]}>
-      <mesh
-        onPointerDown={(event) => {
-          event.stopPropagation()
-          ;(event.target as Element).setPointerCapture(event.pointerId)
-          onGrab()
-        }}
-        onPointerMove={(event) => {
-          if (!(event.target as Element).hasPointerCapture(event.pointerId)) return
-          event.stopPropagation()
-          onDrag(event.ray)
-        }}
-        onPointerOver={() => setHovered(true)}
-        onPointerOut={() => setHovered(false)}
-      >
-        <circleGeometry args={[7, 24]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-      </mesh>
-      <mesh>
-        <circleGeometry args={[selected ? 3.2 : 2.5, 32]} />
-        <meshBasicMaterial color={ACCENT} />
-      </mesh>
-      {!selected && (
-        <mesh position-z={0.05}>
-          <circleGeometry args={[1.5, 32]} />
-          <meshBasicMaterial color="#252628" />
-        </mesh>
-      )}
+      </group>
+      <Pucks
+        mizunagi={mizunagi}
+        bands={profile.bands}
+        shown={editing}
+        water={water}
+        toPlane={toPlane}
+        selected={selected}
+        focused={focused}
+        onSelect={onSelect}
+      />
     </group>
   )
 }

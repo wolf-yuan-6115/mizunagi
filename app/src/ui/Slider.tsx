@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef } from 'react'
+import { type CSSProperties, useEffect, useId, useRef } from 'react'
 
-/** A labelled range input with an editable value. `toSlider` and `fromSlider` bend the track. */
-export function Slider({ label, unit, value, min, max, digits, onChange, toSlider = (n) => n, fromSlider = (n) => n }: {
+/**
+ * A fader with an editable value. `toSlider` and `fromSlider` bend the track, `origin` is where its
+ * fill starts, and `catches` adjusts values set by dragging.
+ */
+export function Slider({ label, unit, value, min, max, digits, onChange, toSlider, fromSlider = (n) => n, origin = min, catches = (n) => n }: {
   label: string
   unit?: string
   value: number
@@ -11,10 +14,15 @@ export function Slider({ label, unit, value, min, max, digits, onChange, toSlide
   onChange: (value: number) => void
   toSlider?: (value: number) => number
   fromSlider?: (position: number) => number
+  origin?: number
+  catches?: (value: number) => number
 }) {
   const id = useId()
-  const low = toSlider(min)
-  const high = toSlider(max)
+  const place = toSlider ?? ((n: number) => n)
+  const low = place(min)
+  const high = place(max)
+  const share = (n: number) => (place(n) - low) / (high - low)
+  const dragging = useRef(false)
   const field = useRef<HTMLInputElement>(null)
   const text = value.toFixed(digits)
 
@@ -44,17 +52,26 @@ export function Slider({ label, unit, value, min, max, digits, onChange, toSlide
           onBlur={commit}
           onKeyDown={(event) => event.key === 'Enter' && commit()}
         />
-        {unit}
+        {unit && <span>{unit}</span>}
       </span>
       <input
         id={id}
         type="range"
         min={low}
         max={high}
-        step={(high - low) / 480}
-        value={toSlider(value)}
+        // A bent track moves in even steps. A straight one moves by the last digit shown.
+        step={toSlider ? (high - low) / 480 : 10 ** -digits}
+        value={place(value)}
+        style={{ '--at': share(value), '--from': share(origin) } as CSSProperties}
+        data-notch={origin > min || undefined}
         aria-valuetext={`${text} ${unit ?? ''}`.trim()}
-        onChange={(event) => onChange(fromSlider(event.currentTarget.valueAsNumber))}
+        onPointerDown={() => (dragging.current = true)}
+        onPointerUp={() => (dragging.current = false)}
+        onPointerCancel={() => (dragging.current = false)}
+        onChange={(event) => {
+          const next = fromSlider(event.currentTarget.valueAsNumber)
+          onChange(dragging.current ? catches(next) : next)
+        }}
       />
     </div>
   )

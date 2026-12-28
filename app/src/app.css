@@ -4,10 +4,16 @@
   --desk-light: #37383b;
   --surface: #2e2f32;
   --line: #494a4e;
+  --groove: #1b1c1e;
+  --chip: #45464a;
   --shell: #e4e2dc;
   --muted: #a3a29e;
   --water: #6cb4ff;
   --on-water: #0c1c2c;
+  --on-shell: #252628;
+  --lit: 0 1px 2px #0007, inset 0 1px #fff3;
+  --sunk: inset 0 1px 3px #0009;
+  --quick: 0.14s cubic-bezier(0.2, 0, 0, 1);
   --warn: #ffb59e;
   --font: 'Space Mono', monospace;
   --panel: 340px;
@@ -25,6 +31,13 @@ html {
   color: var(--shell);
   font: 400 14px/1.5 var(--font);
   overflow-x: clip;
+  caret-color: var(--water);
+  accent-color: var(--water);
+}
+
+::selection {
+  background: var(--water);
+  color: var(--on-water);
 }
 
 body,
@@ -47,19 +60,21 @@ input {
 }
 
 button {
-  min-height: 32px;
-  padding: 4px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
+  min-height: 36px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--chip);
+  box-shadow: var(--lit);
   cursor: pointer;
+  transition: background var(--quick), scale var(--quick);
 
   &:hover {
-    border-color: var(--muted);
+    background: color-mix(in oklab, var(--chip), var(--shell) 14%);
   }
 
   &:active {
-    transform: translateY(1px);
+    scale: 0.97;
   }
 
   &:disabled {
@@ -68,13 +83,12 @@ button {
   }
 
   &.primary {
-    border-color: var(--water);
     background: var(--water);
     color: var(--on-water);
     font-weight: 700;
 
     &:hover {
-      border-color: var(--shell);
+      background: color-mix(in oklab, var(--water), white 22%);
     }
   }
 }
@@ -183,44 +197,74 @@ h1 {
   position: absolute;
   inset: 0 0 0 auto;
   width: var(--panel);
-  padding: 20px var(--pad) var(--pad) 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 0 var(--pad);
   transition: opacity 0.3s 0.4s;
+
+  &[inert] {
+    display: none;
+    opacity: 0;
+    transition: opacity 0.14s, display 0.14s allow-discrete;
+  }
 
   @starting-style {
     opacity: 0;
   }
 }
 
+/* The bands scroll between the profiles and the save buttons. */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px var(--pad) 12px 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  mask-image: linear-gradient(transparent, #000 12px calc(100% - 12px), transparent);
+}
+
 .profiles {
+  padding: 0 var(--pad) 0 4px;
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: 8px;
+}
 
-  > fieldset {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-  }
+/* One choice out of a few. The chosen one is a light tile in a dark groove, like the pucks. */
+.keys,
+.types {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--groove);
+  box-shadow: var(--sunk);
 
-  > fieldset label,
-  .slots label {
+  label {
     display: grid;
     place-items: center;
-    min-height: 32px;
-    border-bottom: 2px solid var(--line);
+    min-height: 34px;
+    border-radius: 7px;
     color: var(--muted);
     cursor: pointer;
+    transition: background var(--quick), color var(--quick), scale var(--quick);
 
     &:hover {
       color: var(--shell);
     }
 
+    &:active {
+      scale: 0.94;
+    }
+
     &:has(:checked) {
-      border-color: var(--water);
-      color: var(--shell);
+      background: var(--shell);
+      box-shadow: var(--lit);
+      color: var(--on-shell);
       font-weight: 700;
     }
 
@@ -228,21 +272,26 @@ h1 {
       outline: 2px solid var(--water);
       outline-offset: 2px;
     }
+  }
 
-    input {
-      position: absolute;
-      opacity: 0;
-      pointer-events: none;
-    }
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &:disabled {
+    opacity: 0.6;
   }
 }
 
 .icon {
   display: grid;
   place-items: center;
-  width: 32px;
+  width: 36px;
   padding: 0;
-  border-color: transparent;
+  background: none;
+  box-shadow: none;
 
   svg {
     fill: none;
@@ -263,14 +312,15 @@ h1 {
 }
 
 .changes {
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-top: 16px;
-  transition: opacity 0.15s;
+  padding: 12px var(--pad) 0 4px;
+  transition: opacity var(--quick), translate var(--quick);
 
   &[inert] {
     opacity: 0;
+    translate: 0 6px;
   }
 }
 
@@ -304,67 +354,129 @@ h1 {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 28px;
+    min-height: 32px;
     cursor: pointer;
   }
 
-  input {
-    accent-color: var(--water);
-  }
-
-  .slots {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
+  legend {
+    margin-bottom: 6px;
   }
 }
 
 .bands {
-  margin-block: 12px;
+  margin-bottom: 8px;
   list-style: none;
 
-  li {
-    border-top: 1px solid var(--line);
-  }
-
-  li.off .band {
-    opacity: 0.5;
-  }
 }
 
 .row {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 42px;
+  min-height: 48px;
 
-  > :first-child {
+  > .band,
+  > span:first-child {
     flex: 1;
+  }
+}
+
+/* The same puck as on the desk. It turns over to its dark side when the band is off. */
+.puck {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  perspective: 160px;
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .disc {
+    position: absolute;
+    inset: 3px;
+    transform-style: preserve-3d;
+    rotate: x 180deg;
+    transition: rotate 0.28s cubic-bezier(0.2, 0, 0, 1), scale var(--quick);
+    pointer-events: none;
+  }
+
+  .filter-icon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 6px;
+    border-radius: 50%;
+    background: var(--shell);
+    box-shadow: var(--lit);
+    color: var(--on-shell);
+    backface-visibility: hidden;
+
+    + .filter-icon {
+      rotate: x 180deg;
+      background: var(--chip);
+      color: var(--muted);
+    }
+  }
+
+  input:checked + .disc {
+    rotate: x 0deg;
+  }
+
+  &:hover .disc {
+    scale: 1.06;
+  }
+
+  &:active .disc {
+    scale: 0.94;
+  }
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--water);
   }
 }
 
 .band {
   display: grid;
-  grid-template-columns: 24px 1fr auto;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 12px;
-  min-height: 42px;
-  padding: 0;
-  border: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  background: none;
+  box-shadow: none;
   text-align: left;
 
-  &[aria-expanded='true'] {
-    font-weight: 700;
+  &:active {
+    scale: none;
+  }
 
-    .filter-icon {
-      stroke: var(--water);
-    }
+  &:hover {
+    background: var(--surface);
+  }
+
+  &[aria-expanded='true'] {
+    background: none;
+    font-weight: 700;
+  }
+
+  .puck:has(input:not(:checked)) + & {
+    color: var(--muted);
   }
 }
 
 .filter-icon {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -372,23 +484,39 @@ h1 {
 .switch {
   appearance: none;
   flex: none;
-  width: 32px;
-  height: 18px;
+  width: 44px;
+  height: 26px;
   margin: 0;
-  border: 1px solid var(--muted);
-  border-radius: 9px;
-  background: radial-gradient(circle at 8px 50%, var(--muted) 5px, transparent 5.5px);
+  border-radius: 13px;
+  background: var(--groove);
+  box-shadow: var(--sunk);
   cursor: pointer;
+  transition: background var(--quick);
+
+  &::before {
+    content: '';
+    display: block;
+    width: 20px;
+    height: 20px;
+    margin: 3px;
+    border-radius: 50%;
+    background: var(--muted);
+    box-shadow: var(--lit);
+    transition: translate var(--quick), background var(--quick);
+  }
 
   &:checked {
-    border-color: var(--water);
-    background: radial-gradient(circle at calc(100% - 8px) 50%, var(--on-water) 5px, var(--water) 5.5px);
+    background: var(--water);
+
+    &::before {
+      translate: 18px;
+      background: var(--shell);
+    }
   }
 }
 
 .add {
   width: 100%;
-  border-style: dashed;
 }
 
 .preamp {
@@ -397,41 +525,8 @@ h1 {
 
 .editor {
   display: grid;
-  gap: 14px;
-  padding: 4px 0 16px;
-}
-
-.types {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-
-  label {
-    display: grid;
-    place-items: center;
-    height: 34px;
-    border-radius: 6px;
-    color: var(--muted);
-    cursor: pointer;
-
-    &:hover {
-      color: var(--shell);
-    }
-
-    &:has(:checked) {
-      background: var(--line);
-      color: var(--shell);
-    }
-
-    &:has(:focus-visible) {
-      outline: 2px solid var(--water);
-    }
-  }
-
-  input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
+  gap: 12px;
+  padding: 4px 0 20px;
 }
 
 .slider {
@@ -445,43 +540,81 @@ h1 {
 
   input[type='number'] {
     width: 8ch;
-    padding: 0 4px;
+    margin-right: -4px;
+    padding: 2px 4px;
     border: 0;
-    border-bottom: 1px solid transparent;
+    border-radius: 4px;
     background: transparent;
     text-align: right;
     appearance: textfield;
+
+    + span {
+      margin-left: calc(0.5ch + 4px);
+    }
 
     &::-webkit-inner-spin-button {
       display: none;
     }
 
-    &:hover,
+    &:hover {
+      background: var(--surface);
+    }
+
     &:focus {
-      border-color: var(--muted);
+      background: var(--groove);
     }
   }
 
+  /* A fader. The cap covers 16px, so the fill ends run between its two end stops. */
   input[type='range'] {
+    --start: calc(8px * min(1, var(--from) * 100) + min(var(--at), var(--from)) * (100% - 16px));
+    --start-notch: calc(7.5px + var(--from) * (100% - 16px));
+    --end: calc(8px + max(var(--at), var(--from)) * (100% - 16px));
+
     grid-column: 1 / -1;
     width: 100%;
-    height: 24px;
+    height: 34px;
     margin: 0;
     appearance: none;
-    background: linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat;
-    cursor: pointer;
+    background: none;
+    cursor: grab;
+
+    &::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 3px;
+      background:
+        linear-gradient(90deg, transparent var(--start), var(--water) var(--start) var(--end), transparent var(--end)),
+        var(--groove);
+      box-shadow: var(--sunk);
+    }
+
+    &[data-notch] {
+      background: linear-gradient(90deg, transparent var(--start-notch), var(--muted) 0 calc(var(--start-notch) + 1px), transparent 0)
+        bottom / 100% 5px no-repeat;
+    }
 
     &::-webkit-slider-thumb {
       appearance: none;
-      width: 8px;
-      height: 20px;
-      border-radius: 3px;
-      background: var(--shell);
+      width: 16px;
+      height: 26px;
+      margin-top: -10px;
+      border-radius: 5px;
+      background: linear-gradient(90deg, transparent 7px, var(--on-shell) 7px 9px, transparent 9px) center / 100% 14px
+        no-repeat var(--shell);
+      box-shadow: 0 2px 4px #0008;
+      transition: scale var(--quick);
     }
 
-    &:hover::-webkit-slider-thumb,
+    &:hover::-webkit-slider-thumb {
+      scale: 1.08;
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+
     &:active::-webkit-slider-thumb {
-      background: var(--water);
+      scale: 1.14;
     }
   }
 }
@@ -490,12 +623,24 @@ h1 {
   justify-self: end;
 }
 
+/* Reads out the puck under the pointer. */
+.tag {
+  display: flex;
+  gap: 1ch;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--groove);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 dialog {
   width: min(420px, 100% - 32px);
   padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 0;
+  border-radius: 12px;
   background: var(--surface);
+  box-shadow: 0 16px 48px #0008;
   color: var(--shell);
 
   &::backdrop {
@@ -551,6 +696,34 @@ dialog {
     overflow: visible;
   }
 
+  .profiles,
+  .scroll,
+  .changes {
+    padding-inline: 0;
+  }
+
+  .scroll {
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .changes {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad));
+    padding: 24px var(--pad) var(--pad);
+    background: linear-gradient(transparent, var(--desk) 24px);
+
+    &[inert] {
+      visibility: hidden;
+    }
+  }
+
+  .panel[inert] {
+    transition: none;
+  }
+
   .eq .notice {
     top: 48px;
     left: 50%;
@@ -559,7 +732,9 @@ dialog {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none;
+  *,
+  ::before,
+  ::-webkit-slider-thumb {
+    transition: none !important;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Mizunagi } from './device/device'
 import type { Playback } from './device/protocol'
 import type { View } from './scene/Framing'
@@ -9,8 +9,12 @@ import { Panel } from './ui/Panel'
 export function App({ mizunagi }: { mizunagi: Mizunagi }) {
   const snapshot = useSyncExternalStore(mizunagi.subscribe, mizunagi.snapshot)
   const [wanted, setView] = useState<View>('overview')
-  const [focused, setFocused] = useState<View | null>(null)
+  const [focused, setFocused] = useState<View | number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
+  const [saves, setSaves] = useState(0)
+  const back = useRef<HTMLButtonElement>(null)
+  const enter = useRef<HTMLButtonElement>(null)
+  const previous = useRef<View>('closed')
   const { phase, playback, notice } = snapshot
   const open = phase === 'open'
   const view = open ? wanted : 'closed'
@@ -25,12 +29,21 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
     return () => window.removeEventListener('keydown', leave)
   }, [view])
 
+  // The control that switched the view is gone, so hand focus to its counterpart.
+  useEffect(() => {
+    setFocused(null)
+    const moved = previous.current !== 'closed'
+    previous.current = view
+    const lost = document.activeElement === document.body || document.activeElement?.closest('.panel')
+    if (moved && lost) (view === 'eq' ? back : enter).current?.focus()
+  }, [view])
+
   return (
     <main className={view}>
       <header>
         <h1>Mizunagi</h1>
         {view === 'eq' && (
-          <button className="icon" aria-label="Back" onClick={() => setView('overview')}>
+          <button ref={back} className="icon" aria-label="Back" onClick={() => setView('overview')}>
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path d="M10 3 5 8l5 5" />
             </svg>
@@ -40,6 +53,7 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
       {view === 'overview' && (
         // Keyboard and screen reader access to the key on the desk, which lights up on focus.
         <button
+          ref={enter}
           className="sr-only"
           onClick={() => setView('eq')}
           onFocus={(event) => event.currentTarget.matches(':focus-visible') && setFocused('eq')}
@@ -57,10 +71,21 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
           onView={setView}
           selected={selected}
           onSelect={setSelected}
+          saves={saves}
         />
       </div>
       {open && playback && <Readout playback={playback} />}
-      {view === 'eq' && <Panel mizunagi={mizunagi} snapshot={snapshot} selected={selected} onSelect={setSelected} />}
+      {open && (
+        <Panel
+          active={view === 'eq'}
+          mizunagi={mizunagi}
+          snapshot={snapshot}
+          selected={selected}
+          onSelect={setSelected}
+          onFocus={setFocused}
+          onSaved={() => setSaves((count) => count + 1)}
+        />
+      )}
       {!open && (
         <div className="connect">
           {mizunagi.supported ? (

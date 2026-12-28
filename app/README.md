@@ -1,6 +1,19 @@
 # Mizunagi app
 
-A web app for Mizunagi. It shows the device in 3D with its LED meter and live spectrum. Press the EQ key on the desk to edit the filters over WebHID.
+A web app for Mizunagi. It shows the device in 3D with its LED meter and live spectrum. Press the EQ tile in front of the device to edit the filters over WebHID.
+
+## Use the EQ
+
+The device has ten filters, and each one is a puck. The panel has the same controls for the keyboard.
+
+| Action | Result |
+| --- | --- |
+| Drag a puck from the tray to the graph | Adds a band |
+| Drag a puck on the graph | Sets frequency and gain |
+| Scroll over a puck | Sets Q or slope |
+| Double-click a puck | Turns the band off or on |
+| Drag a puck off the graph | Removes the band |
+| Double-click the graph | Adds a band there |
 
 ## Run it
 

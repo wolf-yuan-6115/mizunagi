@@ -22,12 +22,14 @@ function draw(type: Filter) {
   return `M${points.join('L')}`
 }
 
-const PATHS = Object.fromEntries(Object.keys(FILTER_NAMES).map((type) => [type, draw(type as Filter)]))
+export const FILTER_PATHS = Object.fromEntries(
+  Object.keys(FILTER_NAMES).map((type) => [type, draw(type as Filter)]),
+) as Record<Filter, string>
 
 export function FilterIcon({ type }: { type: Filter }) {
   return (
     <svg className="filter-icon" viewBox="0 0 24 16" width="24" height="16" aria-hidden="true">
-      <path d={PATHS[type]} />
+      <path d={FILTER_PATHS[type]} />
     </svg>
   )
 }

@@ -1,14 +1,42 @@
-import { RoundedBox, useCursor } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
+import { useCursor } from '@react-three/drei'
+import { useFrame, useThree } from '@react-three/fiber'
 import { useRef, useState } from 'react'
-import { type Group, MathUtils } from 'three'
-import { reducedMotion } from './Cable'
+import { ExtrudeGeometry, type Group, Shape } from 'three'
+import { WIDE } from './Framing'
+import { ACCENT } from './graph'
 import { Label } from './Label'
+import { approach } from './motion'
 
-const SIZE = 18
-const HEIGHT = 8
+const WIDTH = 15
+const DEPTH = 8
+const RIM = 0.9
 
-/** A key that sits on the desk and switches views. `focused` mirrors its button in the page. */
+/** A flat rounded slab that stands on y = 0. */
+function slab(width: number, depth: number, height: number, corner: number, bevel: number) {
+  const x = width / 2 - corner
+  const y = depth / 2 - corner
+  const radius = corner - bevel
+  const outline = new Shape()
+    .absarc(x, y, radius, 0, Math.PI / 2)
+    .absarc(-x, y, radius, Math.PI / 2, Math.PI)
+    .absarc(-x, -y, radius, Math.PI, Math.PI * 1.5)
+    .absarc(x, -y, radius, Math.PI * 1.5, Math.PI * 2)
+  return new ExtrudeGeometry(outline, {
+    depth: height - 2 * bevel,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    bevelSegments: 4,
+    curveSegments: 12,
+  })
+    .translate(0, 0, bevel)
+    .rotateX(-Math.PI / 2)
+}
+
+const groove = slab(WIDTH + 2 * RIM, DEPTH + 2 * RIM, 0.8, 2.6, 0.2)
+const tile = slab(WIDTH, DEPTH, 1.4, 1.8, 0.35)
+const TOP = 1.4
+
+/** A tile in a groove, like the choices in the panel. It lies on the desk and switches views. `focused` mirrors its button in the page. */
 export function Key({ label, position, focused, pressed, onPress }: {
   label: string
   position: [number, number, number]
@@ -19,44 +47,45 @@ export function Key({ label, position, focused, pressed, onPress }: {
   const [hovered, setHovered] = useState(false)
   const [held, setHeld] = useState(false)
   const cap = useRef<Group>(null)
+  const narrow = useThree((state) => state.size.width < WIDE)
   useCursor(hovered)
 
+  const lit = hovered || focused || pressed
   useFrame((_, delta) => {
     if (!cap.current) return
-    const target = held || pressed ? -2.6 : 0
-    cap.current.position.y = reducedMotion.matches
-      ? target
-      : MathUtils.damp(cap.current.position.y, target, 24, Math.min(delta, 0.05))
+    const lift = held || pressed ? 0.2 : hovered || focused ? 1.3 : 0.7
+    cap.current.position.y = approach(cap.current.position.y, lift, 22, delta)
   })
 
-  const lit = hovered || focused || pressed
   return (
-    <group position={position}>
-      <RoundedBox args={[SIZE + 5, 3, SIZE + 5]} radius={1.4} position-y={1.5} castShadow receiveShadow>
-        <meshStandardMaterial color="#1b1c1e" roughness={0.6} />
-      </RoundedBox>
+    <group position={position} scale={narrow ? 1.6 : 1}>
+      <mesh geometry={groove} castShadow receiveShadow>
+        <meshStandardMaterial color="#1b1c1e" roughness={0.8} />
+      </mesh>
       <group ref={cap}>
-        <RoundedBox
-          args={[SIZE, HEIGHT, SIZE]}
-          radius={2}
-          smoothness={6}
-          position-y={2 + HEIGHT / 2}
-          castShadow
-          onClick={onPress}
-          onPointerDown={() => setHeld(true)}
-          onPointerUp={() => setHeld(false)}
-          onPointerOver={() => setHovered(true)}
-          onPointerOut={() => {
-            setHovered(false)
-            setHeld(false)
-          }}
-        >
-          <meshStandardMaterial color="#d8d6d1" roughness={0.62} emissive="#6cb4ff" emissiveIntensity={lit ? 0.22 : 0} />
-        </RoundedBox>
-        <group position-y={2 + HEIGHT} rotation-x={-Math.PI / 2}>
-          <Label text={label} height={7} x={0} y={0} color="#252628" />
+        <mesh geometry={tile} castShadow receiveShadow>
+          <meshStandardMaterial color={pressed ? '#cbc8c2' : lit ? '#5b5c60' : '#45464a'} roughness={0.7} />
+        </mesh>
+        <group position-y={TOP} rotation-x={-Math.PI / 2}>
+          <Label text={label} height={4.6} x={0} y={0} color={pressed ? '#252628' : focused ? ACCENT : '#e4e2dc'} />
         </group>
       </group>
+      {/* Stays still and is larger than the tile, so it is easy to hit. */}
+      <mesh
+        position-y={TOP + 1.4}
+        rotation-x={-Math.PI / 2}
+        onClick={onPress}
+        onPointerDown={() => setHeld(true)}
+        onPointerUp={() => setHeld(false)}
+        onPointerOver={() => setHovered(true)}
+        onPointerOut={() => {
+          setHovered(false)
+          setHeld(false)
+        }}
+      >
+        <planeGeometry args={[WIDTH + 5, DEPTH + 8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
     </group>
   )
 }

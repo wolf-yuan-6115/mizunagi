@@ -20,9 +20,11 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 | --- | --- |
 | `src/device/protocol.ts` | Report layouts, limits and the meter decoder. Pure functions. |
 | `src/device/device.ts` | The `Mizunagi` class. Owns the connection, request queue, polling, meter session and EQ edits. |
+| `src/device/bands.ts` | Rules for free bands, the start frequency of a new band and the zero gain detent. |
 | `src/device/eq.ts`, `leds.ts` | Ports of the firmware's filter response and LED display. |
 | `src/device/fake.ts` | Simulated board for the tests and `?fake`. |
 | `src/scene/` | The 3D scene. Units are mm and match the case. CAD X, Y, Z map to scene X, −Z, Y. |
+| `src/scene/Pucks.tsx`, `water.ts` | The EQ pucks and their tray, and the ripples on the curve. |
 | `src/ui/` | The EQ panel. |
 
 ## Device protocol
@@ -44,12 +46,15 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Set all text in Space Mono, including labels in the 3D scene.
 - Take colors from the tokens in `src/app.css`. Blue marks what the user can edit. Green, yellow and red belong to the LED bar.
 - The camera moves between fixed views in `src/scene/Framing.tsx`. The user cannot orbit or drag the model.
-- The overview shows only the device, spectrum and readouts. Open each feature from its own key on the desk (`src/scene/Key.tsx`), with its own view and a matching button for the keyboard.
-- Keep EQ curves, handles and controls in the EQ view, which looks straight down so the graph is flat.
+- The overview shows only the device, spectrum and readouts. Open each feature from its own small tile on the desk in front of the case (`src/scene/Key.tsx`), with its own view and a matching button for the keyboard.
+- Each of the ten filters is a puck. Free pucks wait in the tray. A puck on the graph shapes the sound, and a puck on its dark side is a band that is off. Use the same light puck, dark side and groove in the panel.
+- Keep controls thin and flat. A light tile in a dark groove is the chosen one.
+- Motion comes from the water: a ring when a puck lands and a larger one when a save succeeds. Do not delay input for it, and let the curve settle on the real response within a second.
+- Keep EQ curves, pucks and controls in the EQ view, which looks straight down so the graph is flat.
 - Let the scene show state. The USB cable appears when the device is connected, and the headphone plug when the jack reports one. Do not add text that explains the interface.
 - Show only values read from the device.
 - Prefer native elements such as `<dialog>`, `popover` and range inputs over new dependencies.
-- Give every handle in the scene an equivalent control in the panel, so that the keyboard reaches it.
+- Give every puck and tile in the scene an equivalent control in the panel, so that the keyboard reaches it.
 - Keep meter data out of React state. Read `mizunagi.live` in `useFrame`.
 - Respect `prefers-reduced-motion`.
 

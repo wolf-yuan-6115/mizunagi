@@ -10,15 +10,17 @@ import { Spectrum } from './Spectrum'
 
 const DESK = -4.4
 
-export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onSelect }: {
+export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onSelect, saves }: {
   mizunagi: Mizunagi
   snapshot: Snapshot
   view: View
-  /** View whose button in the page has keyboard focus. */
-  focused: View | null
+  /** Key or band whose button in the page has keyboard focus. */
+  focused: View | number | null
   onView: (view: View) => void
   selected: number | null
-  onSelect: (band: number) => void
+  onSelect: (band: number | null) => void
+  /** Number of saves so far. Each one sends a ring across the graph. */
+  saves: number
 }) {
   const { phase, playback, profile } = snapshot
   const open = phase === 'open'
@@ -42,10 +44,10 @@ export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onS
         shadow-radius={6}
         shadow-bias={-0.002}
         shadow-normalBias={1}
-        shadow-camera-left={-120}
-        shadow-camera-right={120}
-        shadow-camera-top={120}
-        shadow-camera-bottom={-120}
+        shadow-camera-left={-170}
+        shadow-camera-right={170}
+        shadow-camera-top={170}
+        shadow-camera-bottom={-170}
         shadow-camera-far={500}
       />
       <Environment resolution={128} environmentIntensity={0.8}>
@@ -66,7 +68,7 @@ export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onS
       {open && (
         <Key
           label="EQ"
-          position={[70, DESK, 16]}
+          position={[0, DESK, 42]}
           focused={focused === 'eq'}
           pressed={view === 'eq'}
           onPress={() => onView(view === 'eq' ? 'overview' : 'eq')}
@@ -81,7 +83,9 @@ export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onS
             profile={profile}
             rate={playback?.rate || 48000}
             selected={selected}
+            focused={typeof focused === 'number' ? focused : null}
             onSelect={onSelect}
+            saves={saves}
           />
         </group>
       )}

@@ -1,55 +1,59 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useRef } from 'react'
 import { MathUtils, type PerspectiveCamera, Vector3 } from 'three'
-import { reducedMotion } from './Cable'
+import { reducedMotion } from './motion'
 
 export const FOV = 22
-const WIDE = 860 // Keep in sync with app.css
+export const WIDE = 860 // Keep in sync with app.css
 const PANEL = 340
-const TRAVEL_MS = 1000
+const PACE = 7 // The camera settles in about a second.
 
 export type View = 'closed' | 'overview' | 'eq'
 
 /** Camera direction in degrees, the point it looks at, and the area to fit in mm. */
 const POSES = {
   closed: { polar: 48, azimuth: -22, x: 0, z: 6, width: 200, height: 150, panel: 0 },
+  // The same area on a tall screen, seen from higher up to use the height.
+  overviewNarrow: { polar: 30, azimuth: -14, x: 0, z: -44, width: 236, height: 220, panel: 0 },
   overview: { polar: 48, azimuth: -22, x: 4, z: -52, width: 250, height: 196, panel: 0 },
   // Straight down on the graph, with the LED bar still in view.
-  eq: { polar: 0.5, azimuth: 0, x: -3, z: -82, width: 232, height: 168, panel: PANEL },
+  eq: { polar: 0.5, azimuth: 0, x: -4, z: -74, width: 234, height: 174, panel: PANEL },
+  // Narrow screens have the pucks above the graph and the panel below the scene.
+  eqNarrow: { polar: 0.5, azimuth: 0, x: -4, z: -84, width: 238, height: 204, panel: 0 },
 }
-type Pose = (typeof POSES)[View]
+type Pose = (typeof POSES)['eq']
 
-const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2)
-
-const between = (from: Pose, to: Pose, t: number) =>
-  Object.fromEntries(
-    Object.keys(from).map((key) => [key, MathUtils.lerp(from[key as keyof Pose], to[key as keyof Pose], t)]),
-  ) as Pose
-
-/** Moves the camera between views. */
+/** Moves the camera between views. It can turn around on the way without a stop. */
 export function Framing({ view }: { view: View }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const size = useThree((state) => state.size)
-  const travel = useRef({ view, from: POSES[view], pose: POSES[view], start: -Infinity })
+  const pose = useRef<Pose>({ ...POSES[view] }).current
+  const speed = useRef<Partial<Pose>>({}).current
 
-  useFrame(({ invalidate }) => {
-    const now = performance.now()
-    const state = travel.current
-    if (state.view !== view) travel.current = { view, from: state.pose, pose: state.pose, start: now }
-    const { from, start } = travel.current
-    const progress = reducedMotion.matches ? 1 : Math.min(1, (now - start) / TRAVEL_MS)
-    const pose = between(from, POSES[view], ease(progress))
-    travel.current.pose = pose
-    if (progress < 1) invalidate()
+  useFrame(({ invalidate }, delta) => {
+    const target = POSES[view !== 'closed' && size.width < WIDE ? (`${view}Narrow` as const) : view]
+    const time = Math.min(delta, 0.05)
+    const decay = Math.exp(-PACE * time)
+    for (const key of Object.keys(pose) as (keyof Pose)[]) {
+      // Critically damped spring.
+      const offset = pose[key] - target[key]
+      const pull = ((speed[key] ?? 0) + PACE * offset) * time
+      const next = (offset + pull) * decay
+      speed[key] = ((speed[key] ?? 0) - PACE * pull) * decay
+      const settled = reducedMotion.matches || (Math.abs(next) < 0.005 && Math.abs(speed[key]) < 0.05)
+      if (settled) speed[key] = 0
+      else invalidate()
+      pose[key] = settled ? target[key] : target[key] + next
+    }
 
-    const panel = size.width >= WIDE ? pose.panel : 0
+    const { panel } = pose
     const tangent = 2 * Math.tan(MathUtils.degToRad(FOV / 2))
     const distance = Math.max(pose.height, (pose.width * size.height) / (size.width - panel)) / tangent
-    const target = new Vector3(pose.x, 0, pose.z)
+    const center = new Vector3(pose.x, 0, pose.z)
     camera.position
       .setFromSphericalCoords(distance, MathUtils.degToRad(pose.polar), MathUtils.degToRad(pose.azimuth))
-      .add(target)
-    camera.lookAt(target)
+      .add(center)
+    camera.lookAt(center)
     camera.setViewOffset(size.width, size.height, panel / 2, 0, size.width, size.height)
   })
   return null
