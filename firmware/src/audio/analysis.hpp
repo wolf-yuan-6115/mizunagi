@@ -3,8 +3,7 @@
 #include "audio.hpp"
 #include "usb/streams.hpp"
 
-namespace mizunagi::analysis
-{
+namespace mizunagi::analysis {
 using hid::Byte;
 using hid::Word;
 struct Statistics {
@@ -18,18 +17,19 @@ struct Block {
 };
 
 // Single producer in the refill interrupt, single foreground consumer.
-class Capture
-{
-  public:
+class Capture {
+public:
+    bool enabled() const { return enabled_ != 0; }
     void push(std::span<const StereoFrame> pcm, Byte source, Byte clipped = 0);
     // Configure and take levels under the board interrupt guard.
     void configure(Byte mask, Byte sources, Byte reset);
     Statistics take();
     const Block* front() const;
     void pop();
+    void discard() { tail_.store(head_.load(std::memory_order_acquire), std::memory_order_release); }
     Word drops() const { return dropped_.load(); }
 
-  private:
+private:
     Byte enabled_{}, post_{};
     Statistics stats_{};
     std::atomic<Word> head_{}, tail_{}, dropped_{};
@@ -37,9 +37,8 @@ class Capture
 
 extern Capture capture;
 
-class Analyzer
-{
-  public:
+class Analyzer {
+public:
     Byte active() const { return active_; }
     Byte configure(const hid::Streams& streams, Word rate, Word now);
     bool vu_due(Word now);
@@ -47,7 +46,7 @@ class Analyzer
     void service(hid::Streams& streams, Word now);
     Word missed() const { return missed_; }
 
-  private:
+private:
     void reset_spectrum(Word rate);
     void ingest(const Block& block);
     void transform(unsigned level);
@@ -55,6 +54,7 @@ class Analyzer
         Word start{}, frames{};
         bool due(Word now, Word& missed);
     } timers_[2];
+    bool received_{};
     Word epochs_[2]{}, rate_{}, missed_{}, dropped_{}, frame_time_{}, fill_{};
     Byte active_{}, level_{9};
     float smooth_[2]{};

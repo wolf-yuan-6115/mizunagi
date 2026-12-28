@@ -2,8 +2,14 @@
 
 #include <algorithm>
 
-namespace mizunagi::hid
+namespace mizunagi::hid {
+namespace {
+bool retain_result(const Report& r)
 {
+    return (r[2] == diagnostic && r[13] >= 3 && r[13] <= 6) || r[2] == save_profile || r[2] == set_startup;
+}
+} // namespace
+
 Report Report::reply(Status s) const
 {
     Report out{feature, revision, (*this)[2], s};
@@ -56,10 +62,21 @@ Status Report::validate() const
     }
 }
 
+const Report& Mailbox::response()
+{
+    const auto ticket = lookup_ ? lookup_ : current_;
+    if (ticket && response_[3] != pending) {
+        for (auto& e : entries_)
+            if (e.work.ticket == ticket)
+                e.unread = false;
+    }
+    return response_;
+}
+
 void Mailbox::reset()
 {
     ++generation_;
-    current_ = queued_ = 0;
+    lookup_ = current_ = queued_ = 0;
     for (auto& e : entries_)
         e.work.ticket = 0;
     response_ = {feature, revision};
@@ -71,7 +88,7 @@ bool Mailbox::submit(std::span<const Byte> bytes, Word now)
         return false;
     Report r;
     std::copy(bytes.begin(), bytes.end(), r.begin());
-    current_ = 0;
+    lookup_ = current_ = 0;
     const auto status = r.validate();
     response_ = r.reply(status);
     if (status != ok)
@@ -96,6 +113,7 @@ bool Mailbox::submit(std::span<const Byte> bytes, Word now)
         if (!found)
             response_[3] = expired;
         else {
+            lookup_ = found->work.ticket;
             response_ = found->reply;
             response_[2] = result;
             write(response_.data() + 4, r.id());
@@ -103,9 +121,15 @@ bool Mailbox::submit(std::span<const Byte> bytes, Word now)
         return true;
     }
     if (!queued_) {
+        const bool slow = retain_result(r);
         for (unsigned i = 0; i < std::size(entries_); ++i) {
             auto& e = entries_[cursor_++ % std::size(entries_)];
-            if (e.work.ticket && e.reply[3] == pending)
+            // Reserve two rotating entries for regular traffic even if a
+            // client stops collecting completed slow operations.
+            if (slow && &e >= entries_ + std::size(entries_) - 2)
+                continue;
+            const bool retained = e.unread && now - e.updated < 5000;
+            if (e.work.ticket && (e.reply[3] == pending || retained))
                 continue;
             if (!++next_)
                 ++next_;
@@ -139,6 +163,7 @@ void Mailbox::complete(Word ticket, const Report& reply, Word now)
     for (auto& e : entries_) {
         if (ticket && e.work.ticket == ticket) {
             e.reply = reply;
+            e.unread = retain_result(reply);
             e.updated = now;
             if (ticket == current_)
                 response_ = reply;

@@ -2,6 +2,7 @@
 
 #include "usb/descriptors.hpp"
 
+#cmakedefine01 MIZUNAGI_BOARD_QUALIFIED
 #cmakedefine01 MIZUNAGI_AMP_ENABLED
 #cmakedefine01 MIZUNAGI_JACK_ACTIVE_HIGH
 

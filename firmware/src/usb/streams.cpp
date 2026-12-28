@@ -2,8 +2,7 @@
 
 #include <algorithm>
 
-namespace mizunagi::hid
-{
+namespace mizunagi::hid {
 Byte Streams::demand() const
 {
     return (stream_[0].subscribed || stream_[0].once) | ((stream_[1].subscribed || stream_[1].once) << 1);

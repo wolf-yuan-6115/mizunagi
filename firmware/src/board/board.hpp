@@ -52,6 +52,7 @@ public:
 
     static std::uint32_t milliseconds();
     static void storage_timeout();
+    static unsigned stack_margin();
     static std::uint64_t uptime_milliseconds(); // Foreground snapshot of both tick counters.
     bool jack_confirmed();
     static bool button_pressed(unsigned pin);

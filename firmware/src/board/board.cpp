@@ -489,10 +489,14 @@ bool Board::refill(std::span<StereoFrame> block)
     }
     const auto copied = pcm.read(block);
     auto samples = block.first(copied);
-    analysis::capture.push(samples, 0);
-    const auto l = eq::processor.clips(0), r = eq::processor.clips(1);
-    eq::processor.process(samples);
-    analysis::capture.push(samples, 1, (l != eq::processor.clips(0)) | ((r != eq::processor.clips(1)) << 1));
+    if (analysis::capture.enabled()) {
+        analysis::capture.push(samples, 0);
+        const auto l = eq::processor.clips(0), r = eq::processor.clips(1);
+        eq::processor.process(samples);
+        analysis::capture.push(samples, 1, (l != eq::processor.clips(0)) | ((r != eq::processor.clips(1)) << 1));
+    } else {
+        eq::processor.process(samples);
+    }
 
     // USB or a safety interrupt may have stopped this stream mid-copy.
     // Serialize just the ready/fault decision with silence().

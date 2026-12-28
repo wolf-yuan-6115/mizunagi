@@ -4,5 +4,5 @@
 
 namespace mizunagi::hid {
 void initialize(Word rate);
-void service(UsbAudio& usb, Board& board, Console& console, Word now);
-}
+void service(UsbAudio& usb, Board& board, Console& console);
+} // namespace mizunagi::hid

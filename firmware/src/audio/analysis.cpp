@@ -1,11 +1,9 @@
 #include "analysis.hpp"
 #include <cmath>
 
-namespace mizunagi::analysis
-{
+namespace mizunagi::analysis {
 Analyzer analyzer;
-namespace
-{
+namespace {
 constexpr unsigned n = 256, octaves = 9;
 constexpr float pi = 3.14159265359f;
 struct Pair {
@@ -153,6 +151,7 @@ void Analyzer::reset_spectrum(Word rate)
     }
     fill_ = 0;
     dropped_ = capture.drops();
+    received_ = false;
     std::ranges::fill(indices, 0);
     std::ranges::fill(positions, 0);
     for (auto& block : regular)
@@ -237,15 +236,27 @@ void Analyzer::service(hid::Streams& streams, Word now)
     if (!(active_ & 2))
         return;
     if (capture.drops() != dropped_) {
+        capture.discard();
         reset_spectrum(rate_);
         level_ = octaves;
         ++missed_;
     }
     if (const auto* block = capture.front()) {
         ingest(*block);
+        received_ = true;
         capture.pop();
     }
     if (timers_[1].due(now, missed_)) {
+        if (!received_) {
+            streams.publish(1, now, 0, {});
+            level_ = octaves;
+            return;
+        }
+        received_ = false;
+        // A cold one-shot needs the bass window to contain more than its
+        // nearly zero Hann tail. Leave time for both reports before expiry.
+        if (!streams.subscribed(1) && fill_ < 3 * n / 4)
+            return;
         if (level_ != octaves)
             ++missed_;
         level_ = 0;

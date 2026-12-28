@@ -1,7 +1,6 @@
 #include "usb/streams.hpp"
 #include <cassert>
-namespace mizunagi::tests
-{
+namespace mizunagi::tests {
 void test_streams()
 {
     using namespace hid;
@@ -64,5 +63,18 @@ void test_streams()
     assert(send(unsubscribe, owner, 1, 0, 1303) == ok && streams.capture(0));
     streams.expire(2802);
     assert(!streams.demand());
+    // A source swap or disconnect invalidates a partially transmitted frame.
+    assert(send(subscribe, 0, 3, 0, 3000) == ok);
+    owner = out.session();
+    streams.publish(1, 3001, 1, data);
+    assert(streams.next() && streams.sending());
+    streams.delivered();
+    assert(send(subscribe, owner, 2, 2, 3002) == ok && !streams.next());
+    assert(streams.source(1) == 1 && streams.source(0) == 0);
+    streams.publish(1, 3003, 1, data);
+    assert(streams.next());
+    streams.reset();
+    assert(!streams.owner() && !streams.sending() && !streams.next());
+    assert(send(ping, owner, 1, 0, 3004) == expired);
 }
 } // namespace mizunagi::tests

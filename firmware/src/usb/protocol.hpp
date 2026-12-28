@@ -4,8 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace mizunagi::hid
-{
+namespace mizunagi::hid {
 
 using Byte = std::uint8_t;
 using Word = std::uint32_t;
@@ -78,25 +77,25 @@ struct Work {
 
 // USB owns submission. Foreground holds InterruptGuard only for take/complete.
 // Keep the active slow result pinned while heartbeat traffic rotates the cache.
-class Mailbox
-{
-  public:
+class Mailbox {
+public:
     bool submit(std::span<const Byte> data, Word now);
-    const Report& response() const { return response_; }
+    const Report& response();
     bool take(Work& work);
     void complete(Word ticket, const Report& reply, Word now);
     void reset();
     Word generation() const { return generation_; }
 
-  private:
+private:
     struct Entry {
         Work work{};
         Report reply{};
         Word updated{};
+        bool unread{};
     };
     Entry entries_[10]{};
     Report response_{feature, revision};
-    Word generation_{}, next_{}, current_{}, queued_{};
+    Word generation_{}, next_{}, current_{}, queued_{}, lookup_{};
     unsigned cursor_{};
 };
 } // namespace mizunagi::hid

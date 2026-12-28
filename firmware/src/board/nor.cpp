@@ -3,10 +3,8 @@
 #include "fsl_device_registers.h"
 
 #ifdef MIZUNAGI_ITCM
-namespace mizunagi::eq
-{
-namespace
-{
+namespace mizunagi::eq {
+namespace {
 constexpr Word errors = FLEXSPI_INTR_IPCMDERR_MASK | FLEXSPI_INTR_IPCMDGE_MASK | FLEXSPI_INTR_SEQTIMEOUT_MASK;
 
 bool wait(Word flag)
@@ -58,6 +56,40 @@ void flush()
     __ISB();
 }
 } // namespace
+
+// ROM only needs the AHB read sequence. Install and verify the four
+// IP sequences independently, leaving the active XIP sequence untouched.
+bool initialize_nor()
+{
+    struct Sequence {
+        Word index, first, second;
+    };
+    constexpr Sequence commands[] = {
+        {4, 0x24010405, 0}, {12, 0x00000406, 0}, {20, 0x08180420, 0}, {36, 0x08180402, 0x2004}};
+    constexpr Word idle = FLEXSPI_STS0_ARBIDLE_MASK | FLEXSPI_STS0_SEQIDLE_MASK;
+    __DSB();
+    const auto start = DWT->CYCCNT;
+    while ((FLEXSPI->STS0 & idle) != idle)
+        if (DWT->CYCCNT - start > 800000)
+            return false;
+    FLEXSPI->LUTKEY = 0x5af05af0;
+    FLEXSPI->LUTCR = 2;
+    for (const auto& seq : commands) {
+        FLEXSPI->LUT[seq.index] = seq.first;
+        FLEXSPI->LUT[seq.index + 1] = seq.second;
+        FLEXSPI->LUT[seq.index + 2] = 0;
+        FLEXSPI->LUT[seq.index + 3] = 0;
+    }
+    FLEXSPI->LUTKEY = 0x5af05af0;
+    FLEXSPI->LUTCR = 1;
+    __DSB();
+    for (const auto& seq : commands) {
+        if (FLEXSPI->LUT[seq.index] != seq.first || FLEXSPI->LUT[seq.index + 1] != seq.second ||
+            FLEXSPI->LUT[seq.index + 2] || FLEXSPI->LUT[seq.index + 3])
+            return false;
+    }
+    return true;
+}
 
 bool program(unsigned page, const Page* data)
 {

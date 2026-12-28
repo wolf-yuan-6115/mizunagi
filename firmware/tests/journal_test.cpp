@@ -1,10 +1,8 @@
 #include "audio/journal.hpp"
 #include <cassert>
 
-namespace mizunagi::tests
-{
-namespace
-{
+namespace mizunagi::tests {
+namespace {
 using namespace eq;
 std::array<Page, 32> flash;
 unsigned limit;
@@ -38,6 +36,29 @@ void test_journal()
         assert(j.save(flash, program, s, 0) == hid::ok && !s.dirty());
     }
     auto before = flash;
+    // Install a valid high generation, then cross UINT32_MAX on two saves.
+    auto& page = flash[5];
+    hid::write(&page[8], UINT32_MAX - 1);
+    Word crc = UINT32_MAX;
+    for (unsigned i = 0; i < 252; ++i) {
+        crc ^= page[i];
+        for (unsigned b = 0; b < 8; ++b)
+            crc = crc & 1 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;
+    }
+    hid::write(&page[252], ~crc);
+    for (unsigned i = 0; i < 5; ++i)
+        flash[i].fill(255);
+    j.load(flash, s);
+    s.active = 5;
+    s.working.gain = -123;
+    assert(j.save(flash, program, s, 0) == hid::ok);
+    s.working.gain = -456;
+    assert(j.save(flash, program, s, 0) == hid::ok);
+    j.load(flash, s);
+    assert(s.slots[4].gain == -456 && hid::read(&flash[1][8]) == 0);
+    flash[1][17] ^= 1;
+    j.load(flash, s);
+    assert(j.recovered() && s.slots[4].gain == -123);
     for (limit = 0; limit < 256; ++limit) {
         flash = before;
         j.load(flash, s);

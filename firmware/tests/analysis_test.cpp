@@ -5,11 +5,9 @@
 #include <cstdio>
 #include <numbers>
 
-namespace mizunagi::tests
-{
+namespace mizunagi::tests {
 using namespace analysis;
-namespace
-{
+namespace {
 struct Result {
     std::array<Byte, 96> spectrum{};
     Byte left{}, right{}, peak{}, flags{};
@@ -36,6 +34,14 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
     StereoFrame samples[max_block_frames]{};
     unsigned count = 0;
     for (unsigned ms = 1; ms <= 2000; ++ms) {
+        streams.expire(ms);
+        if (ms % 500 == 0) {
+            hid::Report renew{16, 1, hid::ping, 0, 2};
+            hid::write(renew.data() + 8, streams.owner());
+            renew.put(0, 3, 1);
+            auto ack = renew.reply();
+            assert(streams.command(renew, ack, ms, true, true) == hid::ok);
+        }
         unsigned size = ms * hz / 1000 - count;
         for (unsigned i = 0; i < size; ++i) {
             const auto x = std::int32_t(std::sin(2 * std::numbers::pi * tone * count++ / hz) * 1073741824.);
@@ -80,6 +86,29 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
 
 void test_analysis()
 {
+    // Cold one-shot, no renewal. Allow bass history to warm up and ensure
+    // that delivery releases ownership and leaves no residual capture.
+    hid::Streams one;
+    hid::Report request{16, 1, hid::once, 0, 3};
+    request.put(0, 2, 2);
+    auto ack = request.reply();
+    assert(one.command(request, ack, 100, true, true) == hid::ok);
+    Analyzer engine{};
+    auto reset = engine.configure(one, 44100, 100);
+    capture.configure(engine.active(), 0, reset);
+    StereoFrame silence[44]{};
+    for (unsigned ms = 101; ms < 1600 && one.owner(); ++ms) {
+        capture.push(silence, 0);
+        engine.service(one, ms);
+        if (const auto* packet = one.next()) {
+            assert(ms > 1100 && hid::read(packet->data() + 8) == hid::read(ack.payload() + 8));
+            one.delivered();
+        }
+    }
+    assert(!one.owner());
+    reset = engine.configure(one, 44100, 1600);
+    capture.configure(engine.active(), 0, reset);
+    assert(!engine.active() && !capture.front());
     for (const auto& rate : rates) {
         const auto result = measure(rate.hz, 1000);
         auto it = std::ranges::max_element(result.spectrum);
@@ -98,6 +127,12 @@ void test_analysis()
     assert(std::ranges::max_element(bass.spectrum) == bass.spectrum.begin());
     assert(std::ranges::max_element(next.spectrum) == next.spectrum.begin() + 1);
     assert(std::ranges::max_element(high.spectrum) == high.spectrum.end() - 1);
+    auto bottom = measure(44100, 20);
+    auto top = measure(352800, 20000);
+    auto alias = measure(96000, 47000);
+    std::printf("Edge levels %u %u, 47k alias into 1k %u\n", unsigned(bottom.spectrum[0]),
+                unsigned(top.spectrum[95]), unsigned(alias.spectrum[54]));
+    assert(bottom.spectrum[0] >= 200 && top.spectrum[95] >= 200 && alias.spectrum[54] < 110);
     auto pre = measure(48000, 100, false);
     auto post = measure(48000, 100, false, true, 3);
     assert(pre.left - post.left == 12 && std::abs(pre.spectrum[22] - post.spectrum[22] - 12) <= 1);

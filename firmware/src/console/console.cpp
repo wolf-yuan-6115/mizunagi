@@ -200,7 +200,8 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
 
 void Console::disconnect_hid()
 {
-    if (hid_ticket_) cancel_operation();
+    if (hid_ticket_)
+        cancel_operation();
     dump_valid_ = false;
 }
 
@@ -218,22 +219,28 @@ hid::Status Console::diagnostic(const hid::Work& work, hid::Report& out, std::ui
         out.put(4, uptime);
         out.put(8, uptime >> 32);
         out.put(12, usb.rate);
-        out.put(16, usb.high_speed | usb.configured << 1 | usb.suspended << 2 |
-                usb.vbus << 3 | usb.streaming << 4 | run.plug_confirmed << 5, 1);
-        out.put(17, power.avcc | power.dvdd << 1 | power.analog << 2 | power.mclk << 3 |
-                power.reset_released << 4 | power.amp_requested << 5, 1);
+        out.put(16,
+                usb.high_speed | usb.configured << 1 | usb.suspended << 2 | usb.vbus << 3 | usb.streaming << 4 |
+                    run.plug_confirmed << 5,
+                1);
+        out.put(17,
+                power.avcc | power.dvdd << 1 | power.analog << 2 | power.mclk << 3 | power.reset_released << 4 |
+                    power.amp_requested << 5,
+                1);
         out.put(18, static_cast<unsigned>(playback_.dac_access()), 1);
         out.put(19, playback_.phase(), 1);
         out.put(20, playback_.fault_count());
         out.put(24, run.stop_sequence);
+        out.put(28, usb_.muted(), 1);
+        out.put(29, usb_.attenuation(), 1);
         return hid::ok;
     }
     case 1: {
         unsigned offset = 0;
-        for (const std::uint32_t value : {counters.usb_packets, counters.malformed_packets,
-             counters.overruns, counters.underrun_blocks, counters.stream_faults,
-             counters.usb_transfer_errors, counters.vbus_edges, counters.ignored_dips,
-             counters.vbus_interruptions, counters.usb_resets, counters.usb_resumes, counters.led_errors}) {
+        for (const std::uint32_t value :
+             {counters.usb_packets, counters.malformed_packets, counters.overruns, counters.underrun_blocks,
+              counters.stream_faults, counters.usb_transfer_errors, counters.vbus_edges, counters.ignored_dips,
+              counters.vbus_interruptions, counters.usb_resets, counters.usb_resumes, counters.led_errors}) {
             out.put(offset, value);
             offset += 4;
         }
@@ -250,18 +257,26 @@ hid::Status Console::diagnostic(const hid::Work& work, hid::Report& out, std::ui
         out.put(24, t.missing);
         out.put(28, t.max_rearm_cycles);
         out.put(32, t.max_refill_cycles);
+        out.put(36, Board::stack_margin(), 2);
         return hid::ok;
     }
     case 7:
         if (!dump_valid_ || run.session != dac_session_ || run.stop_sequence != dac_stop_sequence_ ||
-            playback_.dac_access() != DacAccess::ready) return hid::unavailable;
+            playback_.dac_access() != DacAccess::ready)
+            return hid::unavailable;
         out.put(4, dump_generation_);
-        for (unsigned i = 40; i < dump_.size(); ++i) out.put(i-32, dump_[i], 1);
+        for (unsigned i = 40; i < dump_.size(); ++i)
+            out.put(i - 32, dump_[i], 1);
         return hid::ok;
-    default: break;
+    default:
+        break;
     }
-    const auto status = page == 3 ? start_temperature(nullptr, now) :
-        start_dac(nullptr, page == 4 ? Command::dac_info : page == 5 ? Command::dac_lock : Command::dac_dump, now);
+    const auto status = page == 3 ? start_temperature(nullptr, now)
+                                  : start_dac(nullptr,
+                                              page == 4   ? Command::dac_info
+                                              : page == 5 ? Command::dac_lock
+                                                          : Command::dac_dump,
+                                              now);
     if (status == hid::pending) {
         hid_ticket_ = work.ticket;
         hid_reply_ = out;
@@ -283,11 +298,15 @@ void Console::finish(hid::Status status, const char* format, auto... values)
 
 hid::Status Console::start_dac(Terminal* terminal, Command command, std::uint32_t now)
 {
-    if (operation_ != Command::none) return hid::busy;
-    if (playback_.dac_access() == DacAccess::off) return hid::unavailable;
-    if (playback_.dac_access() != DacAccess::ready) return hid::busy;
+    if (operation_ != Command::none)
+        return hid::busy;
+    if (playback_.dac_access() == DacAccess::off)
+        return hid::unavailable;
+    if (playback_.dac_access() != DacAccess::ready)
+        return hid::busy;
     const auto stream = usb_.request();
-    if (!stream.rate) return hid::interrupted;
+    if (!stream.rate)
+        return hid::interrupted;
     dump_valid_ = false;
     operation_port_ = terminal;
     operation_ = command;
@@ -325,13 +344,18 @@ void Console::service_dac(std::uint32_t now)
         return;
     }
 
+    const auto after = usb_.request();
+    if (after.session != dac_session_ || after.stop_sequence != dac_stop_sequence_) {
+        finish(hid::interrupted, "DAC read interrupted by playback transition");
+        return;
+    }
     if (operation_ == Command::dac_info) {
         const auto id = (value >> 2) & 7u;
         hid_reply_.put(4, value, 1);
         hid_reply_.put(5, id, 1);
         hid_reply_.put(6, (value & 0x20) ? 'V' : 'W', 1);
-        finish(hid::ok, "DAC %s ID=0x%X revision=%c status=0x%02X", id == 4 ? "ES9018K2M" : "unknown",
-                id, (value & 0x20) ? 'V' : 'W', unsigned(value));
+        finish(hid::ok, "DAC %s ID=0x%X revision=%c status=0x%02X", id == 4 ? "ES9018K2M" : "unknown", id,
+               (value & 0x20) ? 'V' : 'W', unsigned(value));
     } else if (operation_ == Command::dac_dump) {
         if (operation_port_) {
             respond(*operation_port_, "0x%02X 0x%02X", unsigned(address), unsigned(value));

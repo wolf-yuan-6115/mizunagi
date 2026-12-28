@@ -5,11 +5,9 @@
 #include <numbers>
 #include <cstdio>
 
-namespace mizunagi::tests
-{
+namespace mizunagi::tests {
 using namespace eq;
-namespace
-{
+namespace {
 // Direct-form reference using the Audio EQ Cookbook equations.
 struct Reference {
     double a0, a1, a2, b0, b1, b2, x1{}, x2{}, y1{}, y2{};
@@ -122,7 +120,10 @@ void test_equalizer()
     assert(dsp.clips(0) == 1 && dsp.clips(1) == 1);
     assert(dsp.prepare({}, 48000, true));
     dsp.process(pair);
-    assert(!dsp.changing() && pair[1].left == 0);
+    assert(dsp.changing() && pair[1].left == 0);
+    assert(!dsp.prepare(p, 48000, true));
+    dsp.process(pair);
+    assert(!dsp.changing());
     hid::Report r{16, 1, hid::preview, 0, 1}, out;
     r.put(0, 1);
     r.put(4, 0, 1);

@@ -98,8 +98,8 @@ void firmware_main()
         const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak,
                                           state.activity || plug_changed);
         leds.service(frame, state.link != DisplayLink::streaming && frame == LedFrame{});
-        hid::service(usb, board, console, now);
-        console.service(now);
+        hid::service(usb, board, console);
+        console.service(Board::milliseconds());
         __WFI();
     }
 }

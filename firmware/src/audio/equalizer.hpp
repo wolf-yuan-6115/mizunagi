@@ -3,8 +3,7 @@
 #include "audio.hpp"
 #include "usb/protocol.hpp"
 
-namespace mizunagi::eq
-{
+namespace mizunagi::eq {
 using hid::Byte;
 using hid::Word;
 
@@ -35,17 +34,16 @@ struct Settings {
     bool dirty() const { return working != slots[active - 1]; }
 };
 
-class Processor
-{
-  public:
+class Processor {
+public:
     bool prepare(const Profile& profile, Word rate, bool live);
     void process(std::span<StereoFrame> samples);
     int gain() const { return gain_; }
     Word clips(unsigned channel) const { return clips_[channel].load(std::memory_order_relaxed); }
     Word faults() const { return faults_.load(std::memory_order_relaxed); }
-    bool changing() const { return pending_.load(std::memory_order_acquire); }
+    bool changing() const { return transition_.load(std::memory_order_acquire) != idle; }
 
-  private:
+private:
     struct State {
         float band, low;
     };
@@ -62,10 +60,10 @@ class Processor
         float l, r;
     } scratch_[max_block_frames];
     std::atomic<Word> clips_[2]{}, faults_{};
-    std::atomic<bool> pending_{};
+    enum Transition : Byte { idle, fade_out, fade_in };
+    std::atomic<Transition> transition_{idle};
     int gain_{};
     unsigned active_{};
-    bool fade_in_{};
 };
 
 extern Processor processor;

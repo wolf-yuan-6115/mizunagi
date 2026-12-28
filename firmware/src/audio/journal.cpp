@@ -1,9 +1,7 @@
 #include "journal.hpp"
 
-namespace mizunagi::eq
-{
-namespace
-{
+namespace mizunagi::eq {
+namespace {
 constexpr Word tag = 0x31515a4d;
 Word crc(const Page& p)
 {

@@ -4,15 +4,13 @@
 #include "streams.hpp"
 #include "settings.hpp"
 
-namespace mizunagi::eq
-{
+namespace mizunagi::eq {
+bool initialize_nor();
 bool program(unsigned page, const Page* data);
-}
+} // namespace mizunagi::eq
 
-namespace mizunagi::hid
-{
-namespace
-{
+namespace mizunagi::hid {
+namespace {
 
 Word generation, deliveries, run;
 bool was_ready;
@@ -23,7 +21,7 @@ eq::Region records{reinterpret_cast<const eq::Page*>(0x601fe000), 32};
 constexpr Byte persistence = 16;
 Work saving{};
 Word saving_run, started;
-bool maintenance_fault;
+bool writable{}, maintenance_fault;
 
 Status save(const Work& work, Report& out, Board& board, Word now)
 {
@@ -49,7 +47,11 @@ Status save(const Work& work, Report& out, Board& board, Word now)
 void storage(UsbAudio& usb, Board& board, Word now, bool cancel)
 {
     if (!saving.ticket) {
-        if (!cancel && !maintenance_fault && !usb.state().streaming && !Board::audio_power_state().avcc) {
+        if (!journal.maintenance_needed())
+            return;
+        const auto state = usb.state();
+        if (writable && !cancel && !maintenance_fault && !state.streaming && !state.suspended &&
+            !Board::audio_power_state().avcc) {
             maintenance_fault = journal.maintain(records, eq::program) == failed;
         }
         return;
@@ -97,7 +99,11 @@ void poll_input(UsbAudio& usb)
 void capabilities(Report& out, UsbState state, bool ready)
 {
     constexpr Byte built = 15 | persistence;
-    const Byte available = built & ((state.high_speed && ready) ? 0xff : 0xf3);
+    Byte available = built & ((state.high_speed && ready) ? 0xff : 0xf3);
+#ifdef MIZUNAGI_ITCM
+    if (!writable || journal.full() || saving.ticket)
+        available &= ~persistence;
+#endif
     out[14] = 3;
     switch (out[13]) {
     case 0: {
@@ -147,6 +153,7 @@ void capabilities(Report& out, UsbState state, bool ready)
         out.put(19, 2, 1);
         out.put(20, 3, 1);
         out.put(21, 1, 1);
+        out.put(22, MIZUNAGI_BOARD_QUALIFIED ? built : 0, 1);
         break;
     }
 }
@@ -155,11 +162,14 @@ void capabilities(Report& out, UsbState state, bool ready)
 
 void initialize(Word rate)
 {
+#ifdef MIZUNAGI_ITCM
+    writable = eq::initialize_nor();
+#endif
     journal.load(records, eq::settings);
     eq::processor.prepare(eq::settings.working, rate, false);
 }
 
-void service(UsbAudio& usb, Board& board, Console& console, Word now)
+void service(UsbAudio& usb, Board& board, Console& console)
 {
     Work work;
     bool changed, received;
@@ -169,6 +179,7 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         generation = UsbAudio::mailbox.generation();
         received = UsbAudio::mailbox.take(work);
     }
+    const auto now = Board::milliseconds();
     if (changed || usb.pending_reset() != ResetTarget::none) {
         console.disconnect_hid();
         streams.reset();
@@ -180,7 +191,8 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         was_ready = ready;
         run = request.session;
     }
-    streams.expire(now);
+    const auto measurement = received && work.request[2] >= subscribe;
+    streams.expire(measurement ? work.received : now);
 #ifdef MIZUNAGI_ITCM
     storage(usb, board, now, changed || (received && !saving.ticket) || usb.pending_reset() != ResetTarget::none);
 #endif
@@ -196,7 +208,7 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         case save_profile:
         case set_startup:
 #ifdef MIZUNAGI_ITCM
-            out[3] = saving.ticket ? busy : save(work, out, board, now);
+            out[3] = !writable ? unavailable : saving.ticket ? busy : save(work, out, board, now);
 #else
             out[3] = unavailable;
 #endif
@@ -224,7 +236,7 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         case unsubscribe:
         case release:
         case once:
-            out[3] = streams.command(work.request, out, now, usb.state().high_speed, ready);
+            out[3] = streams.command(work.request, out, work.received, usb.state().high_speed, ready);
             break;
         default:
             out[3] = unsupported;
@@ -235,6 +247,8 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
             UsbAudio::mailbox.complete(work.ticket, out, now);
         }
     }
+    if (measurement)
+        streams.expire(Board::milliseconds());
     auto& analyzer = analysis::analyzer;
     auto& capture = analysis::capture;
     const auto reset = analyzer.configure(streams, ready ? request.rate->hz : 0, now);

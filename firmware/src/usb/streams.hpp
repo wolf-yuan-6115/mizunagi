@@ -2,12 +2,10 @@
 
 #include "protocol.hpp"
 
-namespace mizunagi::hid
-{
+namespace mizunagi::hid {
 
-class Streams
-{
-  public:
+class Streams {
+public:
     static constexpr Word ttl = 1500;
     Status command(const Report& request, Report& response, Word now, bool high_speed, bool pcm);
     void expire(Word now);
@@ -19,13 +17,14 @@ class Streams
     Word drops() const { return dropped_; }
     Word owner() const { return owner_; }
     bool capture(unsigned i) const;
+    bool subscribed(unsigned i) const { return stream_[i].subscribed; }
     void publish(unsigned i, Word now, Byte flags, std::span<const Byte> levels);
     const Report* next();
     void delivered();
     bool sending() const { return sending_ < 2; }
     void retry() { sending_ = 2; }
 
-  private:
+private:
     struct Stream {
         bool subscribed{}, once{}, queued{};
         Byte source{}, part{};

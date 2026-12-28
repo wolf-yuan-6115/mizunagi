@@ -1,15 +1,14 @@
 #include "equalizer.hpp"
 #include <cmath>
 
-namespace mizunagi::eq
-{
+namespace mizunagi::eq {
 void Processor::process(std::span<StereoFrame> block)
 {
     if (block.empty())
         return;
+    const auto phase = transition_.load(std::memory_order_acquire);
     auto& bank = banks_[active_];
-    const bool change = changing();
-    if (!change && !fade_in_ && !bank.count && bank.scale == 1)
+    if (phase == idle && !bank.count && bank.scale == 1)
         return;
     unsigned n = 0;
     for (const auto& f : block)
@@ -53,7 +52,7 @@ void Processor::process(std::span<StereoFrame> block)
     };
     const float increment = 1.f / n;
     for (unsigned i = 0; i < n; ++i) {
-        float a = change ? (n - 1 - i) * increment : fade_in_ ? (i + 1) * increment : 1.f;
+        float a = phase == fade_out ? (n - 1 - i) * increment : phase == fade_in ? (i + 1) * increment : 1.f;
         block[i] = {sample(scratch_[i].l * a, 0), sample(scratch_[i].r * a, 1)};
     }
     if (fault) {
@@ -65,10 +64,11 @@ void Processor::process(std::span<StereoFrame> block)
     for (unsigned c = 0; c < 2; ++c)
         if (clipped[c])
             clips_[c].fetch_add(clipped[c], std::memory_order_relaxed);
-    fade_in_ = change;
-    if (change) {
+    if (phase == fade_out) {
         active_ ^= 1;
-        pending_.store(false, std::memory_order_release);
+        transition_.store(fade_in, std::memory_order_release);
+    } else if (phase == fade_in) {
+        transition_.store(idle, std::memory_order_release);
     }
 }
 } // namespace mizunagi::eq

@@ -1,10 +1,8 @@
 #include "analysis.hpp"
 #include <cmath>
 
-namespace mizunagi::analysis
-{
-namespace
-{
+namespace mizunagi::analysis {
+namespace {
 __attribute__((section(".dma"))) Block queue[4];
 }
 Capture capture;
@@ -16,7 +14,7 @@ void Capture::configure(Byte mask, Byte sources, Byte reset)
     if (reset & 1)
         stats_ = {};
     if (reset & 2)
-        tail_.store(head_.load());
+        discard();
 }
 
 void Capture::push(std::span<const StereoFrame> pcm, Byte source, Byte clipped)

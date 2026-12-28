@@ -53,6 +53,8 @@ public:
     static CdcAcm& cdc() { return cdc_; }
 #endif
     void local_volume_changed();
+    bool muted() const { return volume_.muted(); }
+    unsigned attenuation() const { return volume_.attenuation(); }
 
     usb_status_t event(usb_device_handle handle, std::uint32_t event);
     usb_status_t configure(unsigned config);

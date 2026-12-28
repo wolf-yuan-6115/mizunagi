@@ -1,4 +1,5 @@
 #include "reset.hpp"
+#include "board/board.hpp"
 
 #include "fsl_clock.h"
 #include "fsl_iomuxc.h"
@@ -8,6 +9,7 @@
 extern "C" {
 void __libc_init_array();
 extern std::uint32_t __dma_start__[], __dma_end__[];
+extern volatile std::uint32_t __StackLimit[], __StackTop[];
 #ifdef MIZUNAGI_ITCM
 extern const std::uint32_t __isr_vector[];
 extern volatile std::uint32_t __itcm_vectors[];
@@ -89,6 +91,16 @@ extern "C" void SystemInitHook()
 #endif
 }
 
+// Estimate the minimum untouched stack space since application startup.
+// Keep the current frame and all live words above MSP intact.
+constexpr std::uint32_t stack_marker = 0x57246d5a;
+unsigned mizunagi::Board::stack_margin()
+{
+    auto* p = __StackLimit;
+    while (p < __StackTop && *p == stack_marker) ++p;
+    return (p - __StackLimit) * sizeof(*p);
+}
+
 extern "C" [[noreturn]] void Mizunagi_Start()
 {
 #ifdef MIZUNAGI_ITCM
@@ -114,6 +126,9 @@ extern "C" [[noreturn]] void Mizunagi_Start()
     for (auto* word = __dma_start__; word != __dma_end__; ++word) {
         *word = 0;
     }
+    const auto sp = __get_MSP();
+    for (auto* p = __StackLimit; reinterpret_cast<std::uintptr_t>(p) < sp; ++p)
+        *p = stack_marker;
     __libc_init_array();
     firmware_main();
     for (;;) {

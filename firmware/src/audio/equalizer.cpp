@@ -2,8 +2,7 @@
 
 #include <cmath>
 
-namespace mizunagi::eq
-{
+namespace mizunagi::eq {
 Processor processor;
 Settings settings;
 
@@ -34,8 +33,7 @@ bool Profile::valid() const
     return manual <= 1 && gain >= -3000 && gain <= 600 && std::ranges::all_of(bands, &Band::valid);
 }
 
-namespace
-{
+namespace {
 // Analogue prototype in prewarped frequency. The same numerator produces
 // the state-variable mix and the magnitude used for combined headroom.
 struct Response {
@@ -138,11 +136,10 @@ bool Processor::prepare(const Profile& profile, Word rate, bool live)
     gain_ = profile.manual ? profile.gain : headroom({responses, bank.count});
     bank.scale = gain_ ? std::pow(10.f, gain_ / 2000.f) : 1;
     if (live)
-        pending_.store(true, std::memory_order_release);
+        transition_.store(fade_out, std::memory_order_release);
     else {
         active_ ^= 1;
-        fade_in_ = false;
-        pending_.store(false, std::memory_order_release);
+        transition_.store(idle, std::memory_order_release);
     }
     return true;
 }
