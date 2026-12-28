@@ -64,8 +64,38 @@ struct Reference {
 };
 } // namespace
 
+// The small pole separation here is lost in single-precision direct form.
+static void test_bass_precision()
+{
+    Processor dsp{};
+    Profile p{};
+    p.manual = 1;
+    p.bands[0] = {peak, 1, 20, 1000, 600};
+    assert(dsp.prepare(p, 384000, false));
+    double power = 0;
+    StereoFrame block[384];
+    for (unsigned ms = 0; ms < 2000; ++ms) {
+        for (unsigned i = 0; i < 384; ++i) {
+            const double t = (384 * ms + i) / 384000.;
+            const auto x = std::int32_t(1e8 * std::sin(2 * std::numbers::pi * 20 * t));
+            block[i] = {x, -x};
+        }
+        dsp.process(block);
+        if (ms >= 1500) {
+            for (auto sample : block) {
+                assert(sample.left == -sample.right);
+                power += double(sample.left) * sample.left;
+            }
+        }
+    }
+    const double gain = 10 * std::log10(power / (192000 * 5e15));
+    std::printf("20 Hz at 384 kHz, Q 10, +6 dB: %.4f dB\n", gain);
+    assert(std::abs(gain - 6) < 0.02);
+}
+
 void test_equalizer()
 {
+    test_bass_precision();
     Profile p{};
     Processor dsp{};
     StereoFrame pair[]{{INT32_MAX, INT32_MIN}, {1, -1}};

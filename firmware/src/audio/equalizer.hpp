@@ -55,7 +55,7 @@ private:
         float band, low;
     };
     struct Section {
-        float a1, a2, a3, m0, m1, m2;
+        float a1, a2, twice_g, direct, band_mix, low_mix;
         State l, r;
     };
     struct Bank {

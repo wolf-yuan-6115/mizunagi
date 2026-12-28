@@ -133,7 +133,10 @@ bool Processor::prepare(const Profile& profile, Word rate, bool live)
             return false;
         float a1 = 1 / (1 + g * (g + k)), a2 = g * a1;
         responses[bank.count] = {g * g, k, lo, mid, hi};
-        bank.filters[bank.count++] = {a1, a2, g * a2, hi, mid - k * hi, lo - hi, {}, {}};
+        // The low-pass midpoint is state.low + g * band. Fold its
+        // contribution into the output mix once, outside the DMA interrupt.
+        const float low_mix = lo - hi;
+        bank.filters[bank.count++] = {a1, a2, 2 * g, hi, mid - k * hi + g * low_mix, low_mix, {}, {}};
     }
     gain_ = profile.manual ? profile.gain : headroom({responses, bank.count});
     bank.scale = gain_ ? std::pow(10.f, gain_ / 2000.f) : 1;
