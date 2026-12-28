@@ -82,7 +82,12 @@ void firmware_main()
         }
         if (const auto count = counters.stream_faults; count != stream_faults) {
             stream_faults = count;
-            logging::write(logging::Level::error, "audio", "Stream faults=%lu", static_cast<unsigned long>(count));
+            logging::write(logging::Level::error, "audio", "Stream faults=%lu (%s)",
+                           static_cast<unsigned long>(count), board.fault_cause());
+            const auto timing = board.audio_timing();
+            logging::write(logging::Level::error, "audio", logging::audio_timing_format,
+                           timing.packets, timing.intervals, timing.received, timing.requested,
+                           timing.missing, timing.max_rearm_cycles, timing.max_refill_cycles);
         }
         if (const auto count = counters.led_errors; count != led_errors) {
             led_errors = count;

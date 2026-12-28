@@ -115,6 +115,9 @@ void Board::initialize()
     board_instance = this;
     BOARD_BootClockRUN_400M();
     SysTick_Config(SystemCoreClock / 1000);
+    // Use unsigned cycle differences without resetting a debugger's counter.
+    DCB->DEMCR = DCB->DEMCR | DCB_DEMCR_TRCENA_Msk;
+    DWT->CTRL = DWT->CTRL | DWT_CTRL_CYCCNTENA_Msk;
 
     constexpr auto open_drain = IOMUXC_SW_PAD_CTL_PAD_ODE(1) | IOMUXC_SW_PAD_CTL_PAD_DSE(3);
     IOMUXC_SetPinConfig(IOMUXC_GPIO_02_LPI2C1_SCL, open_drain);
@@ -345,6 +348,7 @@ bool Board::start_sai(const Rate& rate, std::uint32_t session)
     i2s_pins(true);
     SAI_TxEnable(SAI1, true);
     SAI_TxEnableInterrupts(SAI1, kSAI_FIFOErrorInterruptEnable);
+    timing_.start(USB->FRINDEX);
     accepting_.store(true, std::memory_order_release);
     return true;
 }
@@ -422,11 +426,16 @@ std::uint32_t Board::stop_sequence() const { return stop_sequence_.load(std::mem
 
 void Board::audio_dma_complete()
 {
+    const auto start = DWT->CYCCNT;
     EDMA_ClearChannelStatusFlags(DMA0, audio_channel, kEDMA_InterruptFlag);
     if (block_frames_ == 0) {
         return;
     }
 
+    const bool active = accepting_.load(std::memory_order_acquire);
+    if (active) {
+        timing_.advance(USB->FRINDEX);
+    }
     // The hardware has loaded the linked TCD. Refill the block it just left.
     const unsigned finished =
         static_cast<std::uint32_t>(DMA0->TCD[audio_channel].DLAST_SGA) ==
@@ -436,6 +445,9 @@ void Board::audio_dma_complete()
         std::ranges::fill(block, StereoFrame{});
     }
     __DSB();
+    if (active) {
+        timing_.max_refill_cycles = std::max(timing_.max_refill_cycles, DWT->CYCCNT - start);
+    }
 }
 
 bool Board::refill(std::span<StereoFrame> block)
@@ -451,6 +463,7 @@ bool Board::refill(std::span<StereoFrame> block)
     if (!accepting_.load(std::memory_order_acquire)) {
         return false;
     }
+    timing_.consume(block_frames_, copied);
     if (copied == block_frames_) {
         missed_blocks_ = 0;
         primed_.store(true, std::memory_order_release);
@@ -458,15 +471,17 @@ bool Board::refill(std::span<StereoFrame> block)
     }
     counters.underrun_blocks = counters.underrun_blocks + 1;
     if (++missed_blocks_ >= 2) {
-        audio_error();
+        audio_error("PCM underrun");
         return false;
     }
     return true;
 }
 
-void Board::audio_error()
+void Board::audio_error(const char* cause)
 {
     unsafe_stop();
+    InterruptGuard guard;
+    fault_cause_ = cause;
     counters.stream_faults = counters.stream_faults + 1;
 }
 
@@ -483,7 +498,7 @@ void Board::lock_edge()
     const auto sequence = lock_sequence_.fetch_add(1, std::memory_order_relaxed) + 1;
     // Any edge while the amp is requested invalidates the lock qualification.
     if (GPIO1->DR & amp_pin) {
-        audio_error();
+        audio_error("DAC lock edge");
     }
     if (block_frames_ && !(GPIO1->PSR & lock_pin)) {
         last_fall_ = LockEdge{sequence, milliseconds(), SAI1->TCSR, CCM_ANALOG->PLL_AUDIO, DMA0->ERR, vbus_valid()};
@@ -519,13 +534,25 @@ void Board::capture_lock_loss(std::uint32_t qualified_lock)
     }
 }
 
-void Board::receive(std::uint32_t session, std::span<const std::byte> packet)
+void Board::receive(std::uint32_t session, std::span<const std::byte> packet, std::uint32_t rearm_cycles)
 {
     if (accepting_.load(std::memory_order_acquire) && active_session_.load(std::memory_order_relaxed) == session) {
-        if (!pcm.write(packet)) {
+        if (pcm.write(packet)) {
+            timing_.enqueue(packet.size() / sizeof(StereoFrame), rearm_cycles);
+        } else {
             counters.overruns = counters.overruns + 1;
         }
     }
+}
+
+AudioTiming Board::audio_timing() const
+{
+    InterruptGuard guard;
+    auto snapshot = timing_;
+    if (accepting_.load(std::memory_order_acquire)) {
+        snapshot.advance(USB->FRINDEX);
+    }
+    return snapshot;
 }
 
 std::optional<unsigned> Board::dma_position(std::uint32_t session) const
@@ -561,7 +588,7 @@ bool Board::read_diagnostic_dac(std::uint8_t address, std::uint8_t& value)
     if (read_dac(address, value)) {
         return true;
     }
-    audio_error();
+    audio_error("DAC diagnostic read");
     return false;
 }
 
@@ -580,7 +607,7 @@ extern "C" void DMA15_IRQHandler()
 extern "C" void DMA_ERROR_IRQHandler()
 {
     if (DMA0->ERR & (1u << audio_channel)) {
-        board_instance->audio_error();
+        board_instance->audio_error("SAI DMA error");
         SAI_TxEnableDMA(SAI1, kSAI_FIFORequestDMAEnable, false);
         SAI_TxDisableInterrupts(SAI1, kSAI_FIFOErrorInterruptEnable);
         SAI_TxClearStatusFlags(SAI1, kSAI_FIFOErrorFlag);
@@ -595,7 +622,7 @@ extern "C" void SAI1_IRQHandler()
     if (SAI1->TCSR & I2S_TCSR_FEF_MASK) {
         SAI_TxDisableInterrupts(SAI1, kSAI_FIFOErrorInterruptEnable);
         SAI_TxClearStatusFlags(SAI1, kSAI_FIFOErrorFlag);
-        board_instance->audio_error();
+        board_instance->audio_error("SAI FIFO error");
     }
 }
 

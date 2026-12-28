@@ -196,6 +196,7 @@ void console_line_test()
     assert(enter("power status") == Command::power_status);
     assert(enter("usb status") == Command::usb_status);
     assert(enter("audio stats") == Command::audio_stats);
+    assert(enter("audio timing") == Command::audio_timing);
     assert(enter("temp") == Command::temperature);
     assert(enter("log level debug") == Command::log_debug);
     assert(enter("log level info") == Command::log_info);

@@ -45,6 +45,47 @@ struct StereoFrame {
 static_assert(sizeof(StereoFrame) == 8);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 
+// One SAI run. Compare nonempty USB OUT packets with elapsed 125 us
+// intervals, and frames queued with DMA demand after the initial prefill.
+struct AudioTiming {
+    std::uint32_t intervals{};
+    std::uint32_t packets{};
+    std::uint32_t received{};
+    std::uint32_t requested{};
+    std::uint32_t missing{};
+    std::uint32_t max_rearm_cycles{};
+    std::uint32_t max_refill_cycles{};
+
+    void start(unsigned microframe)
+    {
+        *this = {};
+        previous_ = microframe;
+    }
+
+    void advance(unsigned microframe)
+    {
+        // Sample each DMA block, including prefill and gaps in OUT traffic.
+        intervals += (microframe - previous_) & 0x3fff;
+        previous_ = microframe;
+    }
+
+    void enqueue(unsigned frames, std::uint32_t cycles)
+    {
+        ++packets;
+        received += frames;
+        max_rearm_cycles = std::max(max_rearm_cycles, cycles);
+    }
+
+    void consume(unsigned frames, unsigned copied)
+    {
+        requested += frames;
+        missing += frames - copied;
+    }
+
+private:
+    unsigned previous_{};
+};
+
 class StereoPeak {
 public:
     // The caller supplies complete stereo frames and serializes producer and consumer access.

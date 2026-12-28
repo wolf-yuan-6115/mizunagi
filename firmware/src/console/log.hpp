@@ -1,12 +1,18 @@
 #pragma once
 
 #include <array>
+#include <cinttypes>
 #include <cstdarg>
 #include <span>
 
 namespace mizunagi::logging {
 
 enum class Level { debug, info, warning, error };
+
+// Shared by the console and the automatic pre-restart fault report.
+inline constexpr char audio_timing_format[] =
+    "OUT=%" PRIu32 "/%" PRIu32 " rx=%" PRIu32 " need=%" PRIu32 " missing=%" PRIu32
+    " rearm=%" PRIu32 "cy refill=%" PRIu32 "cy";
 
 struct Line {
     std::array<char, 160> bytes;

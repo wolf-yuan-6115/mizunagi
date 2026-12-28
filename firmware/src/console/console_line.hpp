@@ -8,7 +8,7 @@ namespace mizunagi {
 
 enum class Command {
     none, invalid, status, dac_info, dac_dump, dac_lock, power_status, usb_status,
-    audio_stats, temperature, log_debug, log_info, reboot,
+    audio_stats, audio_timing, temperature, log_debug, log_info, reboot,
 };
 
 class ConsoleLine {
@@ -47,6 +47,7 @@ private:
             std::pair{"power status"sv, Command::power_status},
             std::pair{"usb status"sv, Command::usb_status},
             std::pair{"audio stats"sv, Command::audio_stats},
+            std::pair{"audio timing"sv, Command::audio_timing},
             std::pair{"temp"sv, Command::temperature},
             std::pair{"log level debug"sv, Command::log_debug},
             std::pair{"log level info"sv, Command::log_info},

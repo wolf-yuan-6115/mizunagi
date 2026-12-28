@@ -79,11 +79,13 @@ public:
     std::uint32_t interlock() const;
     std::uint32_t stop_sequence() const;
     void audio_dma_complete();
-    void audio_error();
+    void audio_error(const char* cause);
+    const char* fault_cause() const { return fault_cause_; }
     void jack_edge();
     void lock_edge();
 
-    void receive(std::uint32_t session, std::span<const std::byte> packet);
+    void receive(std::uint32_t session, std::span<const std::byte> packet, std::uint32_t rearm_cycles);
+    AudioTiming audio_timing() const;
     std::optional<unsigned> dma_position(std::uint32_t session) const;
     unsigned queued_frames() const;
     static AudioPowerState audio_power_state();
@@ -109,6 +111,8 @@ private:
     std::atomic<std::uint32_t> stop_sequence_{};
     std::atomic<std::uint32_t> lock_sequence_{};
     std::optional<LockEdge> last_fall_;
+    AudioTiming timing_;
+    const char* volatile fault_cause_{};
     JackDetect jack_;
     std::atomic<bool> accepting_{};
     std::atomic<bool> primed_{};

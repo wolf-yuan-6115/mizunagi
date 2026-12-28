@@ -109,6 +109,7 @@ void UsbAudio::detach_for_reset()
 
 void UsbAudio::irq()
 {
+    irq_start_ = DWT->CYCCNT;
     const auto otg = USB->OTGSC;
     const bool latched = (otg & USB_OTGSC_AVVIS_MASK) != 0;
     apply_vbus(Board::vbus_valid(), latched);
@@ -586,12 +587,13 @@ usb_status_t UsbAudio::out_done(usb_device_handle, usb_device_endpoint_callback_
     self.out_pending_ = false;
     if (self.alternate_ && !self.suspended_ && !self.resetting_ && message->length != USB_CANCELLED_TRANSFER_LENGTH) {
         self.arm_out();
+        const auto rearm_cycles = DWT->CYCCNT - self.irq_start_;
         if (message->length != 0 && message->buffer && message->length <= self.rate_->packet_bytes() &&
             message->length % sizeof(StereoFrame) == 0) {
             counters.usb_packets = counters.usb_packets + 1;
             if (self.vbus_) {
                 const auto packet = std::as_bytes(std::span{message->buffer, message->length});
-                self.board_.receive(self.session_, packet);
+                self.board_.receive(self.session_, packet, rearm_cycles);
                 if (!self.volume_.muted()) {
                     self.meter_.add(packet);
                 }

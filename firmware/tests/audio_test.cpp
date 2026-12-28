@@ -101,6 +101,27 @@ void buffering_test()
     }
 }
 
+void timing_test()
+{
+    AudioTiming timing;
+    timing.start(0x3ffc);
+    for (unsigned i = 0; i < 7; ++i) {
+        timing.enqueue(24, i == 3 ? 1800 : 900);
+    }
+    // One lost interval across the 14-bit USB counter wrap, then no packets.
+    timing.advance(4);
+    assert(timing.intervals == 8 && timing.packets == 7 && timing.received == 168);
+    assert(timing.max_rearm_cycles == 1800);
+    timing.consume(192, 168);
+    timing.advance(12);
+    timing.consume(192, 0);
+    assert(timing.intervals == 16 && timing.requested == 384 && timing.missing == 216);
+    timing.start(100);
+    timing.advance(108);
+    assert(timing.intervals == 8 && timing.packets == 0 && timing.received == 0);
+    assert(timing.requested == 0 && timing.missing == 0 && timing.max_rearm_cycles == 0);
+}
+
 void clock_test()
 {
     for (const auto& rate : rates) {
@@ -194,6 +215,7 @@ void test_audio()
     ring_test();
     packet_to_block_test();
     buffering_test();
+    timing_test();
     clock_test();
     volume_test();
     stereo_peak_test();

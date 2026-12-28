@@ -151,6 +151,12 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
                 board_.queued_frames(), PcmRing::capacity, counters.underrun_blocks, counters.overruns,
                 counters.malformed_packets, counters.usb_transfer_errors, counters.stream_faults);
         break;
+    case Command::audio_timing: {
+        const auto timing = board_.audio_timing();
+        respond(terminal, logging::audio_timing_format, timing.packets, timing.intervals, timing.received,
+                timing.requested, timing.missing, timing.max_rearm_cycles, timing.max_refill_cycles);
+        break;
+    }
     case Command::temperature:
         start_temperature(terminal, now);
         break;

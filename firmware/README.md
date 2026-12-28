@@ -45,11 +45,18 @@ Send one command per line over UART or USB using Enter. Replies go back to the p
 | `power status` | Sequencing phase and requested rail, MCLK, reset, and amp states. |
 | `usb status` | Bus speed, configuration, audio alternate setting, suspend state, VBUS and selected sample rate. Counters since boot include VBUS edges, ignored startup dips, VBUS interruptions (`stops`), USB resets, resumes and LED errors. |
 | `audio stats` | PCM buffer fill, underruns, overruns, malformed packets, USB errors, and stream faults. |
+| `audio timing` | USB packets and intervals, frame counts, and maximum interrupt times for the current or most recent SAI run. |
 | `temp` | Factory-calibrated MCU die temperature in degrees Celsius. |
 | `log level debug` / `log level info` | Change log verbosity for both outputs until reboot. |
 | `reboot` | Disable the amp, complete audio power-down, and restart the MCU. |
 
 The PCM ring holds 4,096 stereo frames. Playback starts consuming PCM after a 10 ms prefill, capped at 3,704 frames (9.65 ms) at 384 kHz to leave room for incoming packets between DMA refills. USB feedback targets an average of 8 ms queued. At 192 kHz, the prefill is 1,920 frames and the target is 1,536 frames. Expect the instantaneous count in `audio stats` to fluctuate as DMA reads one block at a time.
+
+For a dropout, capture the `Stream faults` line and the timing line that follows it. The first names the fault, and the second preserves the measurements before automatic recovery. Each SAI start resets `audio timing`. The error counts in `audio stats` accumulate until reboot.
+
+- `OUT` compares packets written to the ring with elapsed 125 µs USB intervals. Allow for a packet at the sampling boundary. A growing deficit means fewer usable packets reached the ring. Check malformed packets and overruns too.
+- `rx` counts frames written to the ring. `need` counts frames requested by DMA after prefill. `missing` counts individual frames unavailable at refill. During steady playback, queued frames equal `rx - need + missing`. At 192 kHz expect about 24 frames per interval.
+- `rearm` measures the longest time from USB interrupt handler entry through the OUT rearm attempt for an accepted packet. It excludes time waiting for the interrupt to run. `refill` measures the longest DMA block service time including preemption. Both are in CPU cycles. At 400 MHz, 50,000 cycles equal one USB interval and 400,000 cycles equal 1 ms.
 
 The DAC commands return `DAC off` at idle. For live DAC readings, start high-speed playback first. At full speed, the diagnostics are available and the DAC remains off.
 

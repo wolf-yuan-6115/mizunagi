@@ -88,6 +88,7 @@ private:
     usb_device_handle handle_{};
     std::uint32_t session_{1};
     std::uint32_t feedback_value_{};
+    std::uint32_t irq_start_{};
     std::atomic<bool> volume_changed_{};
     unsigned next_out_{};
     bool high_speed_{};
