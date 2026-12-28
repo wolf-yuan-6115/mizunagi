@@ -7,14 +7,10 @@ export type Rgb = readonly [number, number, number]
 const GREEN: Rgb = [0, 1, 0]
 const RED: Rgb = [1, 0, 0]
 const WHITE: Rgb = [1, 1, 1]
-const TEAL: Rgb = [0, 45 / 51, 26 / 51]
-const SEA_GLASS: readonly Rgb[] = [
-  TEAL, TEAL, TEAL, TEAL, TEAL, TEAL,
-  [2 / 51, 47 / 51, 34 / 51],
-  [6 / 51, 48 / 51, 43 / 51],
-  [16 / 51, 49 / 51, 1],
-  [32 / 51, 1, 1],
-]
+const JADE: Rgb = [0, 1, 22 / 51]
+const BLUE: Rgb = [0, 13 / 51, 1]
+const HOT_PINK: Rgb = [1, 0, 26 / 51]
+const AURORA = [JADE, JADE, JADE, JADE, JADE, BLUE, BLUE, BLUE, HOT_PINK, HOT_PINK] as const
 
 const OVERLAY_MS = 1500
 const OVERLAY_FADE_MS = 100
@@ -34,7 +30,7 @@ function bar(percent: number, color: (led: number) => Rgb, brightness = 1): Rgb[
 }
 
 export const meterBar = (percent: number, brightness = 1) =>
-  bar(percent, (led) => SEA_GLASS[led], brightness)
+  bar(percent, (led) => AURORA[led], brightness)
 
 export const volumeBar = (percent: number, brightness = 1) =>
   bar(percent, () => (percent >= 70 ? RED : GREEN), brightness)

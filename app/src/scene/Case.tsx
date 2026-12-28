@@ -37,7 +37,8 @@ function lightLid(material: MeshStandardMaterial) {
             float spot = 1.0 - smoothstep(1.2, 3.0, along);
             float spill = exp(-length(vec2(along, across)) / 5.0);
             // The lit strip outshines the room light on it.
-            diffuseColor.rgb *= 1.0 - 0.75 * bar * spot * max(leds[i].r, leds[i].g);
+            float intensity = max(max(leds[i].r, leds[i].g), leds[i].b);
+            diffuseColor.rgb *= 1.0 - 0.75 * bar * spot * intensity;
             totalEmissiveRadiance += leds[i] * (bar * spot * 1.1 + spill * 0.12);
           }
         }`,

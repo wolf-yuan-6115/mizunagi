@@ -14,12 +14,14 @@ it('uses the cubic scale from the firmware', () => {
   expect(volumePercent(0)).toBe(100)
 })
 
-it('matches the Sea glass palette and clears peaks on the next reading', () => {
+it('matches the Aurora palette and clears peaks on the next reading', () => {
   const bar = new LedBar()
   const leds = bar.update(0, playing, 0)
-  const teal = [0, 45, 26]
+  const jade = [0, 51, 22]
+  const blue = [0, 13, 51]
+  const pink = [51, 0, 26]
   expect(leds.map((led) => led.map((channel) => Math.round(channel * 51)))).toEqual([
-    teal, teal, teal, teal, teal, teal, [2, 47, 34], [6, 48, 43], [16, 49, 51], [32, 51, 51],
+    jade, jade, jade, jade, jade, blue, blue, blue, pink, pink,
   ])
   expect(lit(bar.update(34, playing, -60))).toBe(1)
 })
