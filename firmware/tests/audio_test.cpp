@@ -21,19 +21,47 @@ void ring_test()
     std::array<StereoFrame, 4> output{};
     const auto data = std::as_bytes(std::span{packet});
     assert(!ring.write(data.first(7)));
-    for (unsigned i = 0; i < 700; ++i) {
+    for (unsigned i = 0; i <= PcmRing::capacity / packet.size(); ++i) {
         assert(ring.write(data));
         assert(ring.read(output) == packet.size());
         assert(output[0].left == packet[0].left && output[0].right == packet[0].right);
         assert(output[2].left == -1 && output[2].right == 1);
         assert(output[3].left == 0 && output[3].right == 0);
     }
-    for (unsigned i = 0; i < 682; ++i) {
+    for (unsigned i = 0; i < PcmRing::capacity / packet.size(); ++i) {
         assert(ring.write(data));
     }
     assert(!ring.write(data));
+    assert(ring.write(data.first((PcmRing::capacity % packet.size()) * sizeof(StereoFrame))));
+    assert(ring.size() == PcmRing::capacity);
+    assert(!ring.write(data.first(sizeof(StereoFrame))));
     ring.reset();
     assert(ring.size() == 0 && ring.read(output) == 0);
+}
+
+void buffering_test()
+{
+    assert(PcmRing::capacity == 4096);
+    for (const auto& rate : rates) {
+        const auto prefill = PcmRing::prefill_frames(rate);
+        assert(prefill == (rate.hz == 384000 ? 3704 : rate.hz / 100));
+        assert(prefill + 8 * rate.packet_bytes() / sizeof(StereoFrame) <= PcmRing::capacity);
+        const auto target = rate.target_frames();
+        assert(std::abs(double(target) - rate.hz * 0.008) <= 0.5);
+        assert(prefill >= target + rate.block_frames());
+
+        // Check the fill correction independently of the long-term clock estimate.
+        const auto feedback_at = [&](unsigned queued) {
+            Feedback feedback;
+            feedback.reset(rate);
+            feedback.sample(0, 0, queued);
+            return feedback.sample(8, rate.block_frames(), queued);
+        };
+        const auto nominal = Feedback::nominal(rate.hz);
+        assert(feedback_at(target - rate.block_frames()) > nominal);
+        assert(feedback_at(target) == nominal);
+        assert(feedback_at(target + rate.block_frames()) < nominal);
+    }
 }
 
 void clock_test()
@@ -50,11 +78,11 @@ void clock_test()
             // A DAC ticking 500 ppm faster than the USB host.
             const auto frames = static_cast<unsigned>(std::uint64_t{index} * rate.hz * 10005 / 80000000);
             measured = feedback.sample((index + 16380) & 0x3fff, frames % (2 * rate.block_frames()),
-                                       2 * rate.block_frames());
+                                       rate.target_frames());
         }
         const double nominal = Feedback::nominal(rate.hz);
         assert(std::abs(measured / nominal - 1.0005) < 0.00011);
-        assert(feedback.sample(8, 0, 2 * rate.block_frames()) > 0);
+        assert(feedback.sample(8, 0, rate.target_frames()) > 0);
         feedback.reset(rate);
         assert(feedback.sample(1, 0, 0) == Feedback::nominal(rate.hz));
     }
@@ -127,6 +155,7 @@ void stereo_peak_test()
 void test_audio()
 {
     ring_test();
+    buffering_test();
     clock_test();
     volume_test();
     stereo_peak_test();

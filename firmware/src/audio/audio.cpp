@@ -96,6 +96,7 @@ void Feedback::reset(const Rate& rate)
 {
     *this = {};
     block_frames_ = rate.block_frames();
+    target_frames_ = static_cast<int>(rate.target_frames());
     nominal_ = nominal(rate.hz);
     measured_ = static_cast<std::int32_t>(nominal_);
 }
@@ -121,7 +122,7 @@ std::uint32_t Feedback::sample(unsigned microframe, unsigned position, unsigned 
                 elapsed_microframes_ = 0;
                 elapsed_samples_ = 0;
             }
-            const auto fill_error = static_cast<int>(2 * block_frames_) - static_cast<int>(queued);
+            const auto fill_error = target_frames_ - static_cast<int>(queued);
             fill_q8_ += (fill_error * 256 - fill_q8_) * static_cast<int>(elapsed) / 1024;
         }
         if (elapsed != 0) {

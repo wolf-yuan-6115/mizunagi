@@ -325,6 +325,7 @@ bool Board::start_sai(const Rate& rate, std::uint32_t session)
     InterruptGuard guard;
     pcm.reset();
     block_frames_ = frames;
+    prefill_frames_ = PcmRing::prefill_frames(rate);
     last_fall_.reset();
     missed_blocks_ = 0;
     primed_.store(false, std::memory_order_relaxed);
@@ -430,7 +431,7 @@ void Board::audio_dma_complete()
         static_cast<std::uint32_t>(DMA0->TCD[audio_channel].DLAST_SGA) ==
             reinterpret_cast<std::uintptr_t>(&audio_tcds[1]) ? 1 : 0;
     auto block = std::span{pcm_blocks[finished]}.first(block_frames_);
-    if (!accepting_.load(std::memory_order_acquire) || (!data_ready() && pcm.size() < 3 * block_frames_)) {
+    if (!accepting_.load(std::memory_order_acquire) || (!data_ready() && pcm.size() < prefill_frames_)) {
         std::ranges::fill(block, StereoFrame{});
     } else {
         primed_.store(true, std::memory_order_release);

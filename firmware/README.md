@@ -49,6 +49,8 @@ Send one command per line over UART or USB using Enter. Replies go back to the p
 | `log level debug` / `log level info` | Change log verbosity for both outputs until reboot. |
 | `reboot` | Disable the amp, complete audio power-down, and restart the MCU. |
 
+The PCM ring holds 4,096 stereo frames. Playback starts consuming PCM after a 10 ms prefill, capped at 3,704 frames (9.65 ms) at 384 kHz to leave room for incoming packets between DMA refills. USB feedback targets an average of 8 ms queued. At 192 kHz, the prefill is 1,920 frames and the target is 1,536 frames. Expect the instantaneous count in `audio stats` to fluctuate as DMA reads one block at a time.
+
 The DAC commands return `DAC off` at idle. For live DAC readings, start high-speed playback first. At full speed, the diagnostics are available and the DAC remains off.
 
 The firmware checks the DAC mute bits and both attenuation registers after writes. At info level it logs the DPLL bandwidth register, mute changes and attenuation codes 120, 60 and 0. On lock loss during playback, the error log reports GPIO2 and DAC status at shutdown. When a falling edge was captured, it also reports the audio PLL, SAI, FIFO, DMA and VBUS state at that edge.

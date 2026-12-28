@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -14,6 +15,7 @@ struct Rate {
     unsigned bit_clock_divider;
 
     constexpr unsigned block_frames() const { return (hz + 999) / 1000; }
+    constexpr unsigned target_frames() const { return (hz * 8 + 500) / 1000; }
     constexpr unsigned packet_bytes() const { return ((hz + 7999) / 8000 + 1) * 8; }
 };
 
@@ -59,7 +61,15 @@ private:
 
 class PcmRing {
 public:
-    static constexpr unsigned capacity = 2048;
+    static constexpr unsigned capacity = 4096;
+    static_assert((capacity & (capacity - 1)) == 0); // Index wrap uses a mask.
+
+    static constexpr unsigned prefill_frames(const Rate& rate)
+    {
+        // DMA checks once per block. Leave room for another block of USB packets at 384 kHz.
+        const unsigned headroom = 8 * rate.packet_bytes() / sizeof(StereoFrame);
+        return std::min<unsigned>(rate.hz / 100, capacity - headroom); // Up to 10 ms.
+    }
 
     // USB produces whole packets. DMA consumes whole frames, including at wrap.
     bool write(std::span<const std::byte> packet);
@@ -86,6 +96,7 @@ public:
 
 private:
     unsigned block_frames_{};
+    int target_frames_{};
     std::uint32_t nominal_{};
     std::int32_t measured_{};
     std::int32_t fill_q8_{};

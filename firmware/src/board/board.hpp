@@ -112,6 +112,7 @@ private:
     std::atomic<bool> accepting_{};
     std::atomic<bool> primed_{};
     unsigned block_frames_{};
+    unsigned prefill_frames_{};
     unsigned missed_blocks_{};
 };
 
