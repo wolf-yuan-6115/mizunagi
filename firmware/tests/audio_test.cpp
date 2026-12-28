@@ -130,6 +130,20 @@ void clock_test()
         assert(rate.packet_bytes() <= 392);
         assert(find_rate(rate.hz) == &rate);
         Feedback feedback;
+        // Include windows that overshoot 4096 microframes at the last SOF.
+        for (unsigned step = 1; step <= 12; ++step) {
+            feedback.reset(rate);
+            const unsigned window = (4096 + step - 1) / step * step;
+            unsigned frames = 0;
+            std::uint32_t actual = 0;
+            for (unsigned tick = 0; tick <= window; tick += step) {
+                frames = tick * rate.hz / 8000;
+                actual = feedback.sample(tick, frames % (2 * rate.block_frames()), rate.target_frames());
+            }
+            const auto initial = static_cast<int>(Feedback::nominal(rate.hz));
+            const auto estimate = static_cast<int>((std::uint64_t{frames} << 16) / window);
+            assert(static_cast<int>(actual) == initial + (estimate - initial) / 2);
+        }
         feedback.reset(rate);
         std::uint32_t measured = 0;
         for (unsigned index = 0; index < 40000; ++index) {

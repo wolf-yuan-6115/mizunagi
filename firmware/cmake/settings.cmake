@@ -1,6 +1,7 @@
 option(MIZUNAGI_RELEASE "Build an image intended for distribution" OFF)
 option(MIZUNAGI_BOARD_QUALIFIED "Board passed the documented power and audio qualification" OFF)
 option(MIZUNAGI_FLASH_QUAD "Use quad reads for the GD25Q16C boot flash" ON)
+option(MIZUNAGI_ITCM "Run USB and audio interrupt paths from ITCM" ON)
 option(MIZUNAGI_AMP_ENABLED "Enable headphone output during playback" ON)
 set(MIZUNAGI_JACK_INSERTED "HIGH" CACHE STRING "Measured HP_DET level for insertion (LOW or HIGH)")
 set(MIZUNAGI_USB_VID "" CACHE STRING "Authorized USB vendor ID in hexadecimal")

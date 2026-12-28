@@ -8,6 +8,10 @@
 extern "C" {
 void __libc_init_array();
 extern std::uint32_t __dma_start__[], __dma_end__[];
+#ifdef MIZUNAGI_ITCM
+extern const std::uint32_t __isr_vector[];
+extern volatile std::uint32_t __itcm_vectors[];
+#endif
 void _init() {}
 void _fini() {}
 }
@@ -76,10 +80,26 @@ extern "C" void SystemInitHook()
 #undef GPIO_PAD
 
     GPIO1->GDIR = GPIO1->GDIR | controlled;
+#ifdef MIZUNAGI_ITCM
+    // The SDK copies the ITCM payload immediately after SystemInit returns.
+    SCB->ITCMCR = SCB->ITCMCR | SCB_ITCMCR_EN_Msk;
+    __DSB();
+    __ISB();
+#endif
 }
 
 extern "C" [[noreturn]] void Mizunagi_Start()
 {
+#ifdef MIZUNAGI_ITCM
+    // Keep VTOR in flash until the handlers and every vector are in place.
+    for (unsigned i = 0; i < 256; ++i) {
+        __itcm_vectors[i] = __isr_vector[i];
+    }
+    __DSB();
+    SCB->VTOR = reinterpret_cast<std::uintptr_t>(__itcm_vectors);
+    __DSB();
+    __ISB();
+#endif
     SCB_DisableDCache();
     ARM_MPU_Disable();
     ARM_MPU_SetRegion(ARM_MPU_RBAR(0, 0x20200000),

@@ -109,8 +109,12 @@ std::uint32_t Feedback::sample(unsigned microframe, unsigned position, unsigned 
             elapsed_microframes_ += elapsed;
             elapsed_samples_ += (position + cycle - last_position_) % cycle;
             if (elapsed_microframes_ >= 4096) {
+                // Keep 16.16 division in the ISR without calling a flash-resident
+                // 64-bit helper. The remainder is below 4108 microframes.
+                const auto whole = elapsed_samples_ / elapsed_microframes_;
+                const auto remainder = elapsed_samples_ % elapsed_microframes_;
                 const auto estimate = static_cast<std::int32_t>(
-                    (std::uint64_t{elapsed_samples_} << 16) / elapsed_microframes_);
+                    (whole << 16) + (remainder << 16) / elapsed_microframes_);
                 const auto nominal = static_cast<std::int32_t>(nominal_);
                 const auto bound = nominal / 1000;
                 measured_ += (std::clamp(estimate, nominal - bound, nominal + bound) - measured_) / 2;

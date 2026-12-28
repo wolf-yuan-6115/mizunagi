@@ -105,8 +105,18 @@ target_compile_options(mizunagi.elf PRIVATE
     -ffunction-sections -fdata-sections
     $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-fno-exceptions;-fno-rtti;-fno-threadsafe-statics;-fno-use-cxa-atexit>
 )
-set(linker "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mizunagi.ld")
-set_target_properties(mizunagi.elf PROPERTIES LINK_DEPENDS "${linker}")
+set(linker "${CMAKE_CURRENT_BINARY_DIR}/mizunagi.ld")
+set(itcm_sections "")
+if(MIZUNAGI_ITCM)
+    set(itcm_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/itcm.ld")
+    set(itcm_sections "INCLUDE \"${itcm_script}\"")
+    target_compile_definitions(mizunagi.elf PRIVATE MIZUNAGI_ITCM=1 __STARTUP_INITIALIZE_RAMFUNCTION=1)
+    # Only the forward copy loop advances the SDK's flash cursor past .data.
+    target_compile_options(mizunagi.elf PRIVATE $<$<COMPILE_LANGUAGE:ASM>:-U__PERFORMANCE_IMPLEMENTATION>)
+    set_property(TARGET mizunagi.elf APPEND PROPERTY LINK_DEPENDS "${itcm_script}")
+endif()
+configure_file(cmake/mizunagi.ld.in "${linker}" @ONLY)
+set_property(TARGET mizunagi.elf APPEND PROPERTY LINK_DEPENDS "${linker}")
 target_link_options(mizunagi.elf PRIVATE
     -nostartfiles --specs=nano.specs --specs=nosys.specs
     "-T${linker}" "-Wl,--gc-sections,-Map=${CMAKE_CURRENT_BINARY_DIR}/mizunagi.map"
