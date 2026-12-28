@@ -1,0 +1,90 @@
+import { Environment, Lightformer } from '@react-three/drei'
+import { Canvas } from '@react-three/fiber'
+import { Suspense } from 'react'
+import type { Mizunagi, Snapshot } from '../device/device'
+import { Cable } from './Cable'
+import { Case } from './Case'
+import { FOV, Framing, type View } from './Framing'
+import { Key } from './Key'
+import { Spectrum } from './Spectrum'
+
+const DESK = -4.4
+
+export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onSelect }: {
+  mizunagi: Mizunagi
+  snapshot: Snapshot
+  view: View
+  /** View whose button in the page has keyboard focus. */
+  focused: View | null
+  onView: (view: View) => void
+  selected: number | null
+  onSelect: (band: number) => void
+}) {
+  const { phase, playback, profile } = snapshot
+  const open = phase === 'open'
+
+  return (
+    <Canvas
+      flat
+      shadows="percentage"
+      dpr={[1, 2]}
+      // Idle scenes only redraw when something changes.
+      frameloop={open ? 'always' : 'demand'}
+      camera={{ fov: FOV, near: 20, far: 3000 }}
+    >
+      <Framing view={view} />
+      <directionalLight
+        position={[-110, 190, -90]}
+        intensity={2.7}
+        color="#fff8f0"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-radius={6}
+        shadow-bias={-0.002}
+        shadow-normalBias={1}
+        shadow-camera-left={-120}
+        shadow-camera-right={120}
+        shadow-camera-top={120}
+        shadow-camera-bottom={-120}
+        shadow-camera-far={500}
+      />
+      <Environment resolution={128} environmentIntensity={0.8}>
+        <Lightformer intensity={1.4} position={[-3, 4, -5]} scale={[8, 3, 1]} />
+        <Lightformer intensity={1.3} position={[-4, 1.5, 5]} scale={[8, 4, 1]} color="#e6ecf6" />
+        <Lightformer intensity={0.7} position={[6, 2, 3]} scale={[5, 5, 1]} color="#cfdcf0" />
+        <Lightformer intensity={0.5} position={[0, 6, 0]} rotation-x={Math.PI / 2} scale={[12, 12, 1]} />
+      </Environment>
+      <mesh rotation-x={-Math.PI / 2} position-y={DESK} receiveShadow>
+        <planeGeometry args={[1600, 1600]} />
+        <shadowMaterial opacity={0.5} />
+      </mesh>
+      <Suspense fallback={null}>
+        <Case mizunagi={mizunagi} />
+        <Cable kind="usb" connected={open} />
+        <Cable kind="jack" connected={open && (playback?.plugged ?? false)} />
+      </Suspense>
+      {open && (
+        <Key
+          label="EQ"
+          position={[70, DESK, 16]}
+          focused={focused === 'eq'}
+          pressed={view === 'eq'}
+          onPress={() => onView(view === 'eq' ? 'overview' : 'eq')}
+        />
+      )}
+      {open && profile && (
+        // Lies on the desk and runs away from the rear edge of the case.
+        <group position={[0, DESK + 0.1, -42]} rotation-x={-Math.PI / 2}>
+          <Spectrum
+            mizunagi={mizunagi}
+            editing={view === 'eq'}
+            profile={profile}
+            rate={playback?.rate || 48000}
+            selected={selected}
+            onSelect={onSelect}
+          />
+        </group>
+      )}
+    </Canvas>
+  )
+}

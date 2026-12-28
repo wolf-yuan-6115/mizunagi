@@ -38,3 +38,9 @@ just build
 ```
 
 The build writes the firmware image to `firmware/build/firmware/mizunagi.bin`. To program the board, follow the [ROM USB flashing instructions](firmware/README.md#flash-via-rom-usb).
+
+## [`app/`](app/)
+
+![The Mizunagi app with the device, its live spectrum and the EQ key](assets/mizunagi-app.jpg)
+
+A web app that shows the device in 3D with its LED meter and live spectrum, and edits the EQ over WebHID. It needs Chrome or Edge. See the [app README](app/README.md) to run it.
