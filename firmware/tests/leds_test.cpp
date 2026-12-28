@@ -54,10 +54,10 @@ void led_timing_test()
     assert(!frames.ready(0, black, true));
     assert(frames.ready(1, black, true));
     assert(!frames.ready(1, red));
-    assert(!frames.ready(13, red));
-    assert(!frames.ready(14, white)); // Retire refresh while the content stays the same.
-    assert(frames.ready(0x8000000eu, red));
-    assert(frames.ready(13, red)); // Both guards stay retired after another wrap.
+    assert(!frames.ready(30, red));
+    assert(!frames.ready(31, white)); // Retire refresh while the content stays the same.
+    assert(frames.ready(0x8000001fu, red));
+    assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
 }
 
 void led_retry_test()
@@ -69,16 +69,16 @@ void led_retry_test()
     assert(frames.ready(0xfffffff3u, black, true));
     frames.start(0xfffffff3u, black);
     frames.finish(0xfffffff4u, false);
-    assert(!frames.ready(4, black, true));
-    assert(!frames.ready(4, white));
-    assert(frames.ready(5, white)); // Restore the latest frame even if it matched the old display.
-    frames.start(5, white);
-    frames.finish(6, true);
-    assert(!frames.ready(22, white));
+    assert(!frames.ready(21, black, true));
+    assert(!frames.ready(21, white));
+    assert(frames.ready(22, white)); // Restore the latest frame even if it matched the old display.
     frames.start(22, white);
-    frames.finish(23, false);
-    assert(!frames.ready(24, black, true));
-    assert(frames.ready(25, black, true));
+    frames.finish(23, true);
+    assert(!frames.ready(56, white));
+    frames.start(56, white);
+    frames.finish(57, false);
+    assert(!frames.ready(58, black, true));
+    assert(frames.ready(59, black, true));
 }
 
 void default_display_test()
@@ -96,7 +96,7 @@ void default_display_test()
     constexpr std::uint32_t full = 0x80000000u;
     assert((display.update(735, streaming, none, 19, false, full).back() == Rgb{26, 0, 13}));
     assert(display.update(800, streaming, none, 19, false, full) == aurora);
-    assert(display.update(817, streaming, none, 19, false, 0) == LedFrame{});
+    assert(display.update(1040, streaming, none, 19, false, 0) == LedFrame{});
 }
 
 void volume_display_test()
@@ -152,6 +152,47 @@ void volume_intro_test()
     assert(display.update(start + 1000, streaming, none, 120, false, 0) == LedFrame{green});
 }
 
+void vu_smoothing_test()
+{
+    constexpr std::uint32_t full = 0x80000000u;
+    LedDisplay display(0);
+    const auto update = [&](unsigned now, std::uint32_t peak, bool muted = false) {
+        return display.update(now, streaming, none, 19, muted, peak);
+    };
+    update(0, 0);
+    assert(update(700, 0) == LedFrame{});
+    const auto rise = update(734, full);
+    assert(rise[7] == blue && rise[8].red > 0 && rise[9] == Rgb{});
+    assert(update(734, full) == rise); // More foreground passes cannot accelerate the envelope.
+    assert(update(870, full) == aurora);
+    const auto fall = update(904, 0);
+    assert(fall[3] == jade && fall[4].green > 0 && fall[5] == Rgb{});
+    for (unsigned now = 905; now < 1100; ++now) {
+        update(now, 0);
+    }
+    assert(update(1100, 0) == LedFrame{});
+    assert(update(1300, full) == aurora);
+    assert(update(1301, full, true) == LedFrame{});
+    assert(update(1302, 0) == LedFrame{}); // Mute cleared the previous level.
+
+    // Alternating loud and silent windows must not flash the entire strip on and off.
+    LedFrames frames;
+    unsigned last_sent = 0;
+    for (unsigned ms = 1; ms <= 340; ++ms) {
+        const auto frame = update(1302 + ms, ((ms - 1) / vu_sample_ms) % 2 ? 0 : full);
+        if (ms >= vu_sample_ms) {
+            assert(frame.front() == jade && frame.back() == Rgb{});
+        }
+        if (frames.ready(ms, frame)) {
+            assert(!last_sent || ms - last_sent >= 34);
+            last_sent = ms;
+            frames.start(ms, frame);
+            frames.finish(ms, true);
+        }
+    }
+    assert(last_sent > 34);
+}
+
 void vu_display_test()
 {
     constexpr Rgb green{0, 51, 0}, red{51, 0, 0}, off{};
@@ -165,12 +206,12 @@ void vu_display_test()
     assert(display.update(1260, streaming, none, 19, false, full) == frame);
     frame = display.update(1800, streaming, none, 19, false, full);
     assert(frame == aurora);
-    assert(display.update(1817, streaming, none, 19, false, 2147484) == LedFrame{jade});
-    assert(display.update(1834, streaming, none, 19, false, 0) == LedFrame{});
-
-    assert(display.update(1870, streaming, none, 19, false, 0x10000000u) ==
+    LedDisplay steady(0);
+    steady.update(0, streaming, none, 19, false, 0);
+    assert(steady.update(700, streaming, none, 19, false, 2147484) == LedFrame{jade});
+    assert(steady.update(1000, streaming, none, 19, false, 0x10000000u) ==
            (LedFrame{jade, jade, jade, jade, jade})); // 1/8 amplitude is 50%.
-    frame = display.update(1880, streaming, none, 19, false, 0x40000000u);
+    frame = steady.update(1300, streaming, none, 19, false, 0x40000000u);
     assert((frame[6] == blue && frame[7] == Rgb{0, 12, 46} && frame[8] == off)); // 79%
     display.update(1900, streaming, none, 18, false, full);
     assert((display.update(1950, streaming, none, 18, false, full)[0] == Rgb{0, 26, 11}));
@@ -423,6 +464,7 @@ void test_leds()
     default_display_test();
     volume_display_test();
     volume_intro_test();
+    vu_smoothing_test();
     vu_display_test();
     muted_display_test();
     audio_idle_display_test();

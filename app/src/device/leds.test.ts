@@ -14,7 +14,7 @@ it('uses the cubic scale from the firmware', () => {
   expect(volumePercent(0)).toBe(100)
 })
 
-it('matches the Aurora palette and clears peaks on the next reading', () => {
+it('matches the Aurora palette', () => {
   const bar = new LedBar()
   const leds = bar.update(0, playing, 0)
   const jade = [0, 51, 22]
@@ -23,7 +23,18 @@ it('matches the Aurora palette and clears peaks on the next reading', () => {
   expect(leds.map((led) => led.map((channel) => Math.round(channel * 51)))).toEqual([
     jade, jade, jade, jade, jade, blue, blue, blue, pink, pink,
   ])
-  expect(lit(bar.update(34, playing, -60))).toBe(1)
+})
+
+it('smooths the live level with a faster rise than fall and resets on mute', () => {
+  const bar = new LedBar()
+  bar.update(0, playing, -120)
+  expect(lit(bar.update(34, playing, 0))).toBe(9)
+  expect(lit(bar.update(170, playing, 0))).toBe(10)
+  expect(lit(bar.update(204, playing, -120))).toBe(5)
+  expect(lit(bar.update(400, playing, -120))).toBe(0)
+  bar.update(600, playing, 0)
+  expect(lit(bar.update(601, { ...playing, muted: true }, 0))).toBe(0)
+  expect(lit(bar.update(602, playing, -120))).toBe(0)
 })
 
 it('shows the volume for 1.5 seconds after it changes', () => {

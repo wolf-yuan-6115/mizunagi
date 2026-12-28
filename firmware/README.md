@@ -10,7 +10,9 @@ The default bench image exposes the full DAC range up to 0 dB. Playback starts a
 
 The initial volume is 10% of the configured DAC step range, rounded to the nearest step. The USB host can override it within the configured limit. Tap Volume Up or Down for a 1 dB step. Hold either button for 400 ms after the first step to repeat every 100 ms. The LEDs default to the VU meter and briefly show the volume bar when the volume changes. Press Mode to switch between the two displays.
 
-Both displays use a cubic volume scale with one LED per 10 percentage points. The volume bar follows the Linux mixer scale, where −60 dB is 10% and 0 dB is 100%. The Aurora VU meter uses jade for LEDs 1–5, blue for 6–8 and pink for 9–10. Each 17 ms window supplies a fresh stereo PCM peak before DAC attenuation, with no separate peak marker. A peak at one-eighth of full scale lights five LEDs.
+Both displays use a cubic volume scale with one LED per 10 percentage points. The volume bar follows the Linux mixer scale, where −60 dB is 10% and 0 dB is 100%. The Aurora VU meter uses jade for LEDs 1–5, blue for 6–8 and pink for 9–10. A steady peak at one-eighth of full scale lights five LEDs.
+
+The VU meter samples the stereo PCM peak before DAC attenuation every 17 ms. It smooths the bar length with a 20 ms attack and a 40 ms release, with no separate peak marker. Normal LED transfers are at least 34 ms apart. Suspend can still blank the LEDs immediately after the latch interval.
 
 ## Build and test
 

@@ -15,6 +15,8 @@ const AURORA = [JADE, JADE, JADE, JADE, JADE, BLUE, BLUE, BLUE, HOT_PINK, HOT_PI
 const OVERLAY_MS = 1500
 const OVERLAY_FADE_MS = 100
 const IDLE_BLINK_MS = 120_000
+const ATTACK_MS = 20
+const RELEASE_MS = 40
 
 /** Linux mixer percentage of a DAC attenuation code. */
 export const volumePercent = (attenuation: number) => Math.round(100 * 10 ** (-attenuation / 120))
@@ -50,6 +52,8 @@ export class LedBar {
   #overlayAt = -Infinity
   #blinkAt = 0
   #state = ''
+  #meterAt = 0
+  #level = 0
 
   update(now: number, playback: Playback | null, peak: number): Rgb[] {
     if (!playback) {
@@ -59,7 +63,8 @@ export class LedBar {
     }
     const { streaming, muted, attenuation } = playback
     const state = streaming ? (muted ? 'muted' : 'live') : 'idle'
-    if (state !== this.#state) {
+    const changed = state !== this.#state
+    if (changed) {
       this.#state = state
       this.#blinkAt = now
       this.#overlayAt = -Infinity
@@ -73,8 +78,15 @@ export class LedBar {
     if (state === 'idle') return bar(percent, () => WHITE, elapsed < IDLE_BLINK_MS ? blink(elapsed) : 0)
     if (state === 'muted') return bar(percent, () => GREEN, blink(elapsed))
 
+    // Apply the firmware's per-millisecond response over the elapsed animation time.
+    const target = meterPercent(peak)
+    const response = target > this.#level ? ATTACK_MS : RELEASE_MS
+    const remaining = changed ? 0 : (1 - 1 / response) ** (now - this.#meterAt)
+    this.#level = target + (this.#level - target) * remaining
+    this.#meterAt = now
+
     const age = now - this.#overlayAt
     if (age < OVERLAY_MS) return volumeBar(percent)
-    return meterBar(meterPercent(peak), Math.min(1, (age - OVERLAY_MS) / OVERLAY_FADE_MS))
+    return meterBar(Math.round(this.#level), Math.min(1, (age - OVERLAY_MS) / OVERLAY_FADE_MS))
   }
 }

@@ -209,7 +209,7 @@ UsbDisplayState UsbAudio::display_state(std::uint32_t now)
     const bool available = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && !display_interrupted_;
     const auto link = available ? (alternate_ ? DisplayLink::streaming : DisplayLink::idle) : DisplayLink::off;
     display_interrupted_ = false;
-    return {link, volume_.muted(), meter_.sample(now, led_refresh_ms), std::exchange(display_activity_, false)};
+    return {link, volume_.muted(), meter_.sample(now, vu_sample_ms), std::exchange(display_activity_, false)};
 }
 
 __attribute__((section(".foreground"))) PlaybackRequest UsbAudio::request() const

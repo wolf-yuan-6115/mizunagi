@@ -41,7 +41,8 @@ private:
 
 inline constexpr unsigned led_count = 10;
 inline constexpr unsigned led_words = led_count * 24 * 5;
-inline constexpr unsigned led_refresh_ms = 17;
+inline constexpr unsigned vu_sample_ms = 17;
+inline constexpr unsigned led_refresh_ms = 2 * vu_sample_ms;
 
 struct Rgb {
     std::uint8_t red{};
@@ -63,11 +64,13 @@ public:
 
 private:
     enum class Mode { volume, vu };
+    LedFrame meter(std::uint32_t peak, unsigned elapsed);
     LedFrame render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned percent,
                     bool adjusted, bool muted, std::uint32_t peak);
 
     const std::uint8_t loudest_;
     Mode mode_{Mode::vu};
+    std::optional<int> vu_level_q8_;
     DisplayLink link_{DisplayLink::off};
     bool muted_{};
     bool volume_during_intro_{};
