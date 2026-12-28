@@ -6,5 +6,6 @@ int main()
     mizunagi::tests::test_controls();
     mizunagi::tests::test_leds();
     mizunagi::tests::test_usb();
+    mizunagi::tests::test_streams();
     mizunagi::tests::test_playback();
 }

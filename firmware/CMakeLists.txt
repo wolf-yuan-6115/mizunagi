@@ -14,12 +14,14 @@ if(NOT CMAKE_CROSSCOMPILING)
         tests/controls_test.cpp
         tests/leds_test.cpp
         tests/usb_test.cpp
+        tests/streams_test.cpp
         tests/playback_test.cpp
         src/audio/audio.cpp
         src/controls/controls.cpp
         src/usb/descriptors.cpp
         src/usb/usb_hid.cpp
     src/usb/protocol.cpp
+    src/usb/streams.cpp
         src/audio/playback.cpp
     )
     target_include_directories(mizunagi_tests PRIVATE src)
@@ -61,6 +63,7 @@ add_executable(mizunagi.elf
     src/usb/control.cpp
     src/usb/usb_hid.cpp
     src/usb/protocol.cpp
+    src/usb/streams.cpp
     src/audio/playback.cpp
     src/core/startup.cpp
     src/core/flash_config.c

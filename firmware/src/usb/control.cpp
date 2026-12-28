@@ -1,10 +1,34 @@
 #include "control.hpp"
+#include "streams.hpp"
 #include "settings.hpp"
 
-namespace mizunagi::hid {
-namespace {
+namespace mizunagi::hid
+{
+namespace
+{
 
-Word generation;
+Word generation, deliveries, run;
+bool was_ready;
+Streams streams;
+
+void poll_input(UsbAudio& usb)
+{
+    if (!streams.sending() && usb.input_pending())
+        usb.cancel_input();
+    if (usb.input_pending())
+        return;
+    if (streams.sending()) {
+        if (deliveries != usb.deliveries())
+            streams.delivered();
+        else
+            streams.retry();
+    }
+    deliveries = usb.deliveries();
+    if (auto* report = streams.next()) {
+        if (!usb.send_input(*report, generation))
+            streams.retry();
+    }
+}
 
 void capabilities(Report& out, UsbState state, bool ready)
 {
@@ -24,11 +48,13 @@ void capabilities(Report& out, UsbState state, bool ready)
         out.put(8, settings::identity.vid, 2);
         out.put(10, settings::identity.pid, 2);
         constexpr char build[] = "Mizunagi " __DATE__ " " __TIME__;
-        for (unsigned i = 0; i < sizeof(build); ++i) out.put(12+i, build[i], 1);
+        for (unsigned i = 0; i < sizeof(build); ++i)
+            out.put(12 + i, build[i], 1);
         break;
     }
     case 1:
-        for (unsigned i = 0; i < rates.size(); ++i) out.put(i*4, rates[i].hz);
+        for (unsigned i = 0; i < rates.size(); ++i)
+            out.put(i * 4, rates[i].hz);
         break;
     case 2:
         out.put(0, 500, 2);
@@ -49,18 +75,43 @@ void service(UsbAudio& usb, Board& board, Console& console, Word now)
         generation = UsbAudio::mailbox.generation();
         received = UsbAudio::mailbox.take(work);
     }
-    if (changed) console.disconnect_hid();
-    if (!received || usb.pending_reset() != ResetTarget::none) return;
-
-    auto out = work.request.reply();
-    switch (work.request[2]) {
-    case caps: capabilities(out, usb.state(), board.data_ready()); break;
-    case diagnostic: out[3] = console.diagnostic(work, out, now); break;
-    default: out[3] = unsupported; break;
+    if (changed || usb.pending_reset() != ResetTarget::none) {
+        console.disconnect_hid();
+        streams.reset();
     }
-    if (out[3] != pending) {
-        InterruptGuard guard;
-        UsbAudio::mailbox.complete(work.ticket, out, now);
+    const auto request = usb.request();
+    const bool ready = request.rate && board.data_ready();
+    if (run != request.session || was_ready != ready) {
+        streams.discontinuity();
+        was_ready = ready;
+        run = request.session;
     }
+    streams.expire(now);
+    if (received && usb.pending_reset() == ResetTarget::none) {
+        auto out = work.request.reply();
+        switch (work.request[2]) {
+        case caps:
+            capabilities(out, usb.state(), board.data_ready());
+            break;
+        case diagnostic:
+            out[3] = console.diagnostic(work, out, now);
+            break;
+        case subscribe:
+        case ping:
+        case unsubscribe:
+        case release:
+        case once:
+            out[3] = streams.command(work.request, out, now, usb.state().high_speed, ready);
+            break;
+        default:
+            out[3] = unsupported;
+            break;
+        }
+        if (out[3] != pending) {
+            InterruptGuard guard;
+            UsbAudio::mailbox.complete(work.ticket, out, now);
+        }
+    }
+    poll_input(usb);
 }
 } // namespace mizunagi::hid

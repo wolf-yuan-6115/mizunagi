@@ -1,0 +1,68 @@
+#include "usb/streams.hpp"
+#include <cassert>
+namespace mizunagi::tests
+{
+void test_streams()
+{
+    using namespace hid;
+    Streams streams;
+    Report out;
+    auto send = [&](Byte op, Word owner, Byte mask, Byte sources, Word now) {
+        Report r{feature, revision, op, 0, 1};
+        write(r.data() + 8, owner);
+        if (op != release)
+            r.put(0, mask, 1);
+        if (op == subscribe || op == once)
+            r.put(1, sources, 1);
+        out = r.reply();
+        assert(r.validate() == ok);
+        return streams.command(r, out, now, true, true);
+    };
+    assert(send(subscribe, 0, 3, 2, 0) == ok);
+    const auto id = out.session();
+    assert(id && streams.source(1) == 1);
+    assert(send(once, 0, 2, 0, 1) == busy);
+    assert(send(once, id, 2, 0, 2) == busy);
+    assert(send(ping, id, 1, 0, 1000) == ok);
+    assert(send(ping, id, 2, 0, 1500) == expired && streams.demand() == 1);
+    streams.expire(2500);
+    assert(!streams.owner());
+    assert(send(once, 0, 2, 0, 3000) == ok);
+    auto newer = out.session();
+    assert(newer != id && send(release, id, 0, 0, 3001) == expired);
+    std::array<Byte, 96> data{};
+    data[48] = 31;
+    streams.publish(1, 3003, 1, data);
+    assert(!streams.capture(1));
+    assert(streams.next()->at(2) == 0);
+    streams.delivered();
+    data[48] = 87;
+    streams.publish(1, 3005, 1, data);
+    assert(streams.next()->at(16) == 31);
+    streams.delivered();
+    assert(!streams.owner() && !streams.next());
+    assert(send(subscribe, 0, 3, 0, 0xffffff00) == ok);
+    auto owner = out.session();
+    streams.expire(500);
+    assert(streams.demand() == 3);
+    for (unsigned i = 0; i < 30; ++i) {
+        streams.publish(0, i, 1, {});
+        streams.publish(1, i, 1, data);
+        for (unsigned part = 0; part < 3; ++part) {
+            assert(streams.next());
+            streams.delivered();
+        }
+        assert(!streams.next());
+    }
+    assert(send(ping, owner, 3, 0, 1244) == expired);
+    assert(send(subscribe, 0, 1, 1, 1300) == ok);
+    owner = out.session();
+    streams.publish(0, 1301, 1, {});
+    assert(send(once, owner, 1, 1, 1302) == ok);
+    assert(streams.next());
+    streams.delivered();
+    assert(send(unsubscribe, owner, 1, 0, 1303) == ok && streams.capture(0));
+    streams.expire(2802);
+    assert(!streams.demand());
+}
+} // namespace mizunagi::tests
