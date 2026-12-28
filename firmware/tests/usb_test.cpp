@@ -54,7 +54,7 @@ void descriptor_test()
                     if (descriptor[2] == hid::in_endpoint) {
                         assert(!hid_endpoint && descriptor[3] == 3);
                         assert(uac::decode(descriptor.subspan(4, 2)) == hid::report_bytes);
-                        assert(descriptor[6] == (audio ? 7 : 8));
+                        assert(descriptor[6] == (audio ? 5 : 8));
                         hid_endpoint = true;
                     }
 #if MIZUNAGI_USB_CDC
@@ -160,7 +160,7 @@ void hid_capability_test()
     auto meters = query(2);
     p = meters.payload();
     assert(meters.payload_length() == 23 && read(p, 2) == 500 && read(p + 2, 2) == 1500);
-    assert(p[4] == 3 && p[5] == 30 && p[6] == 96 && p[7] == 2);
+    assert(p[4] == 3 && p[5] == 60 && p[6] == 96 && p[7] == 2);
     assert(read(p + 8, 2) == 20 && read(p + 10, 2) == 20000 && read(p + 12, 2) == 300);
     assert(std::int16_t(read(p + 14, 2)) == -12000 && p[16] == 50 && p[17] == 100 && p[18] == 100);
     assert(p[19] == 2 && p[20] == 3 && p[21] == 1 && p[22] == 0);

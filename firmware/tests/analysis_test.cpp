@@ -1,5 +1,6 @@
 #include "audio/analysis.hpp"
 #include "audio/equalizer.hpp"
+#include "usb/usb_hid.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -11,7 +12,7 @@ namespace {
 struct Result {
     std::array<Byte, 96> spectrum{};
     Byte left{}, right{}, peak{}, flags{};
-    unsigned vu{}, frames{};
+    unsigned vu{}, frames{}, onset_ms{};
 };
 
 Result measure(unsigned hz, double tone, bool single = false, bool filter = false, Byte sources = 0,
@@ -86,11 +87,13 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
                     ++result.frames;
                 result.flags = report->at(3);
                 std::copy_n(p, 48, result.spectrum.begin() + 48 * part);
+                if (part && !result.onset_ms && *std::ranges::max_element(result.spectrum) >= 216)
+                    result.onset_ms = ms; // First complete frame reaching -12 dBFS.
             }
             streams.delivered();
         }
     }
-    assert(result.vu == 60 && result.frames == 60 && a.missed() == 0);
+    assert(result.vu == 120 && result.frames == 120 && a.missed() == 0);
     streams.reset();
     reset = a.configure(streams, hz, 2001);
     capture.configure(a.active(), 0, reset);
@@ -115,21 +118,43 @@ void test_continuous_capture()
     StereoFrame block[max_block_frames]{};
     block[17] = {INT32_MAX, INT32_MIN};
     capture.push(block, 1);
-    unsigned frames = 0;
-    for (unsigned ms = 1; ms <= 310; ++ms) {
+    constexpr unsigned poll_ms = (1u << (hid::interval(true) - 1)) / 8;
+    unsigned frames = 0, vu = 0, samples = 0, part = 0;
+    for (unsigned ms = 1; ms <= 1015; ++ms) {
         capture.push(block, 0);
         capture.push(block, 1);
+        if (engine.vu_due(ms)) {
+            const auto stats = capture.take();
+            assert(stats.clips == 3);
+            samples += stats.samples;
+            engine.vu(streams, stats, ms);
+        }
         engine.service(streams, ms);
         assert(capture.front());
-        while (const auto* part = streams.next()) {
-            assert((*part)[0] == 3 && (*part)[1] == 1 && ((*part)[3] & 1));
-            frames += (*part)[2];
+        // Model a single interrupt IN endpoint shared by both meters.
+        if (ms % poll_ms != 0)
+            continue;
+        if (const auto* packet = streams.next()) {
+            assert((*packet)[3] & 1);
+            const auto sequence = hid::read(packet->data() + 8);
+            const auto timestamp = hid::read(packet->data() + 12);
+            if ((*packet)[0] == hid::vu_report_id) {
+                assert((*packet)[1] == 0 && sequence == vu + 1);
+                ++vu;
+            } else {
+                assert((*packet)[0] == hid::spectrum_report_id && (*packet)[1] == 1);
+                assert((*packet)[2] == part && sequence == frames + 1);
+                assert(ms - timestamp <= 12); // Eight more FFT slices, then two USB polls.
+                frames += part;
+                part ^= 1;
+            }
             streams.delivered();
         }
     }
-    assert(frames == 9 && !engine.missed() && !capture.drops());
+    assert(frames == 60 && vu == 60 && !part);
+    assert(!engine.missed() && !capture.drops() && !streams.drops());
     auto stats = capture.take();
-    assert(stats.samples == 310 * max_block_frames && stats.clips == 3);
+    assert(samples + stats.samples == 1015 * max_block_frames && stats.clips == 3);
     streams.reset();
     capture.configure(0, 0, 3);
 }
@@ -181,6 +206,9 @@ void test_analysis()
     const auto bass = measure(48000, 20.75);
     const auto next = measure(48000, 22.4);
     const auto high = measure(384000, 19600);
+    const auto kick = measure(384000, 100);
+    assert(kick.onset_ms && kick.onset_ms <= 250);
+    assert(high.onset_ms && high.onset_ms <= 17);
     assert(std::ranges::max_element(bass.spectrum) == bass.spectrum.begin());
     assert(std::ranges::max_element(next.spectrum) == next.spectrum.begin() + 1);
     assert(std::ranges::max_element(high.spectrum) == high.spectrum.end() - 1);

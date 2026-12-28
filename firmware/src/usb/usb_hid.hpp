@@ -16,7 +16,8 @@ inline constexpr std::uint8_t reset_bytes = 2;
 inline constexpr unsigned descriptor_bytes = 25;
 
 constexpr std::uint8_t interface_number(bool high_speed) { return (high_speed ? 2 : 1) + 2 * MIZUNAGI_USB_CDC; }
-constexpr std::uint8_t interval(bool high_speed) { return high_speed ? 7 : 8; } // 8 ms at either speed.
+// Each meter frame needs three polls (VU and two spectrum reports).
+constexpr std::uint8_t interval(bool high_speed) { return high_speed ? 5 : 8; } // 2 ms HS, 8 ms FS.
 
 inline constexpr auto report_descriptor = std::to_array<std::uint8_t>({
     0x06, 0x31, 0xff, // Vendor usage page 0xff31

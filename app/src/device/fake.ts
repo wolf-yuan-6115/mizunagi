@@ -17,7 +17,7 @@ import {
 
 const RATE = 384_000
 const TTL_MS = 1500
-const FRAME_MS = 1000 / 30
+const FRAME_MS = 1000 / 60
 const TRANSITION_MS = 2
 
 const flat = (): Profile => ({ preamp: null, bands: Array.from({ length: BANDS }, () => ({ ...FLAT_BAND })) })
@@ -197,32 +197,34 @@ export class FakeDevice extends EventTarget {
     this.#expire()
     if (!this.#owner) return
     const flags = this.streaming ? 1 : 0
-    const t = performance.now() / 1000
+    const timestamp = performance.now()
+    const t = timestamp / 1000
     const beat = Math.exp(-((t * 2) % 1) * 4)
     this.#sequence++
     const raw = (db: number) => Math.round(Math.min(240, Math.max(0, (db + 120) * 2)))
     const peak = raw(-3 - 14 * (1 - beat))
-    this.#emit(VU, 0, 0, flags, [peak - 20, peak - 22, peak, peak - 1])
+    this.#emit(VU, 0, 0, flags, [peak - 20, peak - 22, peak, peak - 1], timestamp)
 
     const after = (this.#sources & 2) !== 0
+    const preamp = after ? this.#preamp() : 0
     const levels = Array.from({ length: SPECTRUM_BANDS }, (_, i) => {
       const hz = 20 * 1000 ** ((i + 0.5) / SPECTRUM_BANDS)
       const kick = 20 * beat * Math.exp(-(((i - 16) / 7) ** 2))
       const notes = 9 * Math.sin(i * 1.7 + Math.floor(t * 4) * 2.1) * Math.sin(i * 0.41 + t)
       const tilt = -34 - 0.26 * i - (i < 5 ? (5 - i) * 6 : 0) - (i > 86 ? (i - 86) * 3 : 0)
-      const eq = after ? response(this.working.bands, hz, RATE) + this.#preamp() : 0
+      const eq = after ? response(this.working.bands, hz, RATE) + preamp : 0
       return raw(tilt + kick + notes + 4 * Math.random() + eq)
     })
-    for (const part of [0, 1]) this.#emit(SPECTRUM, Number(after), part, flags, levels.slice(part * 48, part * 48 + 48))
+    for (const part of [0, 1]) this.#emit(SPECTRUM, Number(after), part, flags, levels.slice(part * 48, part * 48 + 48), timestamp)
   }
 
-  #emit(reportId: number, source: number, part: number, flags: number, levels: number[]) {
+  #emit(reportId: number, source: number, part: number, flags: number, levels: number[], timestamp: number) {
     const bytes = new Uint8Array(63)
     const data = new DataView(bytes.buffer)
     bytes.set([source, part, flags])
     data.setUint32(3, this.#owner, true)
     data.setUint32(7, this.#sequence, true)
-    data.setUint32(11, performance.now(), true)
+    data.setUint32(11, timestamp, true)
     if (flags) bytes.set(levels, 15)
     this.dispatchEvent(Object.assign(new Event('inputreport'), { reportId, data }))
   }

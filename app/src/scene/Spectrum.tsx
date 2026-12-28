@@ -4,19 +4,18 @@ import { Color, DataTexture, FloatType, type Group, type Material, type Mesh, Re
 import { detentGain, isUsed } from '../device/bands'
 import type { Mizunagi } from '../device/device'
 import { axisToHz, hzToAxis, response } from '../device/eq'
-import { decibels, FLAT_BAND, MAX_GAIN, type Profile, SPECTRUM_BANDS } from '../device/protocol'
+import { FLAT_BAND, MAX_GAIN, type Profile, SPECTRUM_BANDS } from '../device/protocol'
 import { ACCENT, bandAt, gainToY, HEIGHT, hzToX, WIDTH } from './graph'
 import { WIDE } from './Framing'
 import { Label } from './Label'
 import { approach, reducedMotion } from './motion'
 import { Pucks, usePlane } from './Pucks'
+import { updateSpectrum } from './spectrumLevels'
 import { MAX_RINGS, Water } from './water'
 
 const LABEL = 5.6
 const LABEL_OPACITY = 0.6
-const FLOOR_DB = -96
 const CURVE_POINTS = 256
-const RELEASE = 9 // Fall rate of the levels, per second
 
 const TICKS = [
   [100, '100'],
@@ -163,14 +162,7 @@ export function Spectrum({ mizunagi, editing, profile, rate, selected, focused, 
   }, [water, saves])
 
   useFrame((_, delta) => {
-    const shown = levels.image.data as Float32Array
-    const latest = mizunagi.live.spectrum
-    const fall = Math.exp(-RELEASE * delta)
-    for (let i = 0; i < SPECTRUM_BANDS; i++) {
-      const level = latest ? Math.max(0, 1 - decibels(latest[i]) / FLOOR_DB) : 0
-      // Rise in about two frames and fall slowly, so peaks stay readable.
-      shown[i] = level > shown[i] ? level + (shown[i] - level) * 0.35 : level + (shown[i] - level) * fall
-    }
+    updateSpectrum(levels.image.data as Float32Array, mizunagi.live.spectrum, delta)
     levels.needsUpdate = true
 
     if (reducedMotion.matches) water.settle(target)

@@ -169,7 +169,9 @@ void Analyzer::reset_spectrum(Word rate)
     for (unsigned i = 0; i < spectrum_bands; ++i) {
         const float high = edge * 1.07460782832f; // 1000^(1/96)
         unsigned octave = 0;
-        while (octave + 1 < octaves && high * (2u << octave) <= .32f * rate)
+        // Use the shortest window that covers at least two FFT bins per band.
+        // Longer windows add substantial latency to bass transients.
+        while (octave + 1 < octaves && (high - edge) * (n << octave) < 2.f * rate)
             ++octave;
         const float bins = float(n << octave) / rate;
         ranges[i] = {Byte(octave), Byte(std::ceil(edge * bins)), Byte(std::ceil(high * bins))};

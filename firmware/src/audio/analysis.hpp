@@ -6,7 +6,7 @@
 namespace mizunagi::analysis {
 using hid::Byte;
 using hid::Word;
-constexpr unsigned frames_per_second = 30, spectrum_bands = 96, rms_ms = 300;
+constexpr unsigned frames_per_second = 60, spectrum_bands = 96, rms_ms = 300;
 
 struct Statistics {
     Word samples{};
