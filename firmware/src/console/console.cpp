@@ -92,7 +92,7 @@ void Console::service(std::uint32_t now)
         service_reset(now);
         return;
     }
-    if (operation_port_ && !operation_port_->pending_reply.size) {
+    if (operation_ != Command::none && (!operation_port_ || !operation_port_->pending_reply.size)) {
         if (operation_ == Command::temperature) {
             service_temperature(now);
         } else {
@@ -124,7 +124,12 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
     case Command::dac_info:
     case Command::dac_dump:
     case Command::dac_lock:
-        start_dac(terminal, command, now);
+        switch (start_dac(&terminal, command, now)) {
+        case hid::busy: respond(terminal, "Diagnostics or DAC busy"); break;
+        case hid::unavailable: respond(terminal, "DAC off"); break;
+        case hid::interrupted: respond(terminal, "DAC playback stopped"); break;
+        default: break;
+        }
         break;
     case Command::power_status: {
         const auto power = Board::audio_power_state();
@@ -158,7 +163,11 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
         break;
     }
     case Command::temperature:
-        start_temperature(terminal, now);
+        switch (start_temperature(&terminal, now)) {
+        case hid::busy: respond(terminal, "Diagnostics busy"); break;
+        case hid::unavailable: respond(terminal, "Temperature calibration unavailable"); break;
+        default: break;
+        }
         break;
     case Command::log_debug:
         logging::set_level(logging::Level::debug);
@@ -189,28 +198,98 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
     }
 }
 
-void Console::start_dac(Terminal& terminal, Command command, std::uint32_t now)
+void Console::disconnect_hid()
+{
+    if (hid_ticket_) cancel_operation();
+    dump_valid_ = false;
+}
+
+hid::Status Console::diagnostic(const hid::Work& work, hid::Report& out, std::uint32_t now)
+{
+    const auto page = work.request[13];
+    out[14] = 8;
+    const auto run = usb_.request();
+    out.put(0, run.session);
+    switch (page) {
+    case 0: {
+        const auto usb = usb_.state();
+        const auto power = Board::audio_power_state();
+        const auto uptime = Board::uptime_milliseconds();
+        out.put(4, uptime);
+        out.put(8, uptime >> 32);
+        out.put(12, usb.rate);
+        out.put(16, usb.high_speed | usb.configured << 1 | usb.suspended << 2 |
+                usb.vbus << 3 | usb.streaming << 4 | run.plug_confirmed << 5, 1);
+        out.put(17, power.avcc | power.dvdd << 1 | power.analog << 2 | power.mclk << 3 |
+                power.reset_released << 4 | power.amp_requested << 5, 1);
+        out.put(18, static_cast<unsigned>(playback_.dac_access()), 1);
+        out.put(19, playback_.phase(), 1);
+        out.put(20, playback_.fault_count());
+        out.put(24, run.stop_sequence);
+        return hid::ok;
+    }
+    case 1: {
+        unsigned offset = 0;
+        for (const std::uint32_t value : {counters.usb_packets, counters.malformed_packets,
+             counters.overruns, counters.underrun_blocks, counters.stream_faults,
+             counters.usb_transfer_errors, counters.vbus_edges, counters.ignored_dips,
+             counters.vbus_interruptions, counters.usb_resets, counters.usb_resumes, counters.led_errors}) {
+            out.put(offset, value);
+            offset += 4;
+        }
+        return hid::ok;
+    }
+    case 2: {
+        const auto t = board_.audio_timing();
+        out.put(4, board_.queued_frames(), 2);
+        out.put(6, PcmRing::capacity, 2);
+        out.put(8, t.packets);
+        out.put(12, t.intervals);
+        out.put(16, t.received);
+        out.put(20, t.requested);
+        out.put(24, t.missing);
+        out.put(28, t.max_rearm_cycles);
+        out.put(32, t.max_refill_cycles);
+        return hid::ok;
+    }
+    case 7:
+        if (!dump_valid_ || run.session != dac_session_ || run.stop_sequence != dac_stop_sequence_ ||
+            playback_.dac_access() != DacAccess::ready) return hid::unavailable;
+        out.put(4, dump_generation_);
+        for (unsigned i = 40; i < dump_.size(); ++i) out.put(i-32, dump_[i], 1);
+        return hid::ok;
+    default: break;
+    }
+    const auto status = page == 3 ? start_temperature(nullptr, now) :
+        start_dac(nullptr, page == 4 ? Command::dac_info : page == 5 ? Command::dac_lock : Command::dac_dump, now);
+    if (status == hid::pending) {
+        hid_ticket_ = work.ticket;
+        hid_reply_ = out;
+    }
+    return status;
+}
+
+void Console::finish(hid::Status status, const char* format, auto... values)
 {
     if (operation_port_) {
-        respond(terminal, "Diagnostics busy");
-        return;
+        respond(*operation_port_, format, values...);
+    } else {
+        hid_reply_[3] = status;
+        InterruptGuard guard;
+        UsbAudio::mailbox.complete(hid_ticket_, hid_reply_, Board::milliseconds());
     }
-    switch (playback_.dac_access()) {
-    case DacAccess::off:
-        respond(terminal, "DAC off");
-        return;
-    case DacAccess::busy:
-        respond(terminal, "DAC busy");
-        return;
-    case DacAccess::ready:
-        break;
-    }
+    cancel_operation();
+}
+
+hid::Status Console::start_dac(Terminal* terminal, Command command, std::uint32_t now)
+{
+    if (operation_ != Command::none) return hid::busy;
+    if (playback_.dac_access() == DacAccess::off) return hid::unavailable;
+    if (playback_.dac_access() != DacAccess::ready) return hid::busy;
     const auto stream = usb_.request();
-    if (!stream.rate) {
-        respond(terminal, "DAC playback stopped");
-        return;
-    }
-    operation_port_ = &terminal;
+    if (!stream.rate) return hid::interrupted;
+    dump_valid_ = false;
+    operation_port_ = terminal;
     operation_ = command;
     dac_index_ = 0;
     next_dac_read_ = now;
@@ -218,6 +297,7 @@ void Console::start_dac(Terminal& terminal, Command command, std::uint32_t now)
     dac_stop_sequence_ = stream.stop_sequence;
     dac_lock_sequence_ = board_.lock_sequence();
     dpll_ratio_ = 0;
+    return hid::pending;
 }
 
 void Console::service_dac(std::uint32_t now)
@@ -225,12 +305,10 @@ void Console::service_dac(std::uint32_t now)
     if (static_cast<std::int32_t>(now - next_dac_read_) < 0) {
         return;
     }
-    auto& terminal = *operation_port_;
     const auto stream = usb_.request();
     if (playback_.dac_access() != DacAccess::ready || stream.session != dac_session_ ||
         stream.stop_sequence != dac_stop_sequence_) {
-        respond(terminal, "DAC read interrupted by playback transition");
-        operation_port_ = nullptr;
+        finish(hid::interrupted, "DAC read interrupted by playback transition");
         return;
     }
     next_dac_read_ = now + 1;
@@ -243,45 +321,54 @@ void Console::service_dac(std::uint32_t now)
 
     std::uint8_t value;
     if (!board_.read_diagnostic_dac(address, value)) {
-        respond(terminal, "DAC I2C read failed at 0x%02X", unsigned(address));
-        operation_port_ = nullptr;
+        finish(hid::failed, "DAC I2C read failed at 0x%02X", unsigned(address));
         return;
     }
 
     if (operation_ == Command::dac_info) {
         const auto id = (value >> 2) & 7u;
-        respond(terminal, "DAC %s ID=0x%X revision=%c status=0x%02X", id == 4 ? "ES9018K2M" : "unknown",
+        hid_reply_.put(4, value, 1);
+        hid_reply_.put(5, id, 1);
+        hid_reply_.put(6, (value & 0x20) ? 'V' : 'W', 1);
+        finish(hid::ok, "DAC %s ID=0x%X revision=%c status=0x%02X", id == 4 ? "ES9018K2M" : "unknown",
                 id, (value & 0x20) ? 'V' : 'W', unsigned(value));
-        operation_port_ = nullptr;
     } else if (operation_ == Command::dac_dump) {
-        respond(terminal, "0x%02X 0x%02X", unsigned(address), unsigned(value));
+        if (operation_port_) {
+            respond(*operation_port_, "0x%02X 0x%02X", unsigned(address), unsigned(value));
+        } else {
+            dump_[dac_index_] = value;
+        }
         if (++dac_index_ == dump_registers.size()) {
-            operation_port_ = nullptr;
+            if (operation_port_) {
+                cancel_operation();
+            } else {
+                dump_valid_ = true;
+                hid_reply_.put(4, ++dump_generation_);
+                for (unsigned i=0; i<40; ++i) hid_reply_.put(8+i, dump_[i], 1);
+                finish(hid::ok, "");
+            }
         }
     } else if (address != chip_status) {
         // Reading the ratio LSB first latches the remaining bytes in the DAC.
         dpll_ratio_ |= std::uint32_t{value} << (8 * (dac_index_ - 1));
         ++dac_index_;
     } else if ((value & 1) == 0 || !board_.locked()) {
-        respond(terminal, "DPLL unlocked, measured rate unavailable");
-        operation_port_ = nullptr;
+        hid_reply_.put(4, 0, 1);
+        finish(hid::ok, "DPLL unlocked, measured rate unavailable");
     } else if (board_.lock_sequence() != dac_lock_sequence_) {
-        respond(terminal, "DPLL lock changed, measured rate unavailable");
-        operation_port_ = nullptr;
+        finish(hid::interrupted, "DPLL lock changed, measured rate unavailable");
     } else if (dac_index_ == dpll_bytes + 1) {
-        respond(terminal, "DPLL locked, measured rate=%" PRIu32 " Hz (nominal 80 MHz MCLK)", dpll_rate(dpll_ratio_));
-        operation_port_ = nullptr;
+        hid_reply_.put(4, 1, 1);
+        hid_reply_.put(5, dpll_rate(dpll_ratio_));
+        finish(hid::ok, "DPLL locked, measured rate=%" PRIu32 " Hz (nominal 80 MHz MCLK)", dpll_rate(dpll_ratio_));
     } else {
         ++dac_index_;
     }
 }
 
-void Console::start_temperature(Terminal& terminal, std::uint32_t now)
+hid::Status Console::start_temperature(Terminal* terminal, std::uint32_t now)
 {
-    if (operation_port_) {
-        respond(terminal, "Diagnostics busy");
-        return;
-    }
+    if (operation_ != Command::none) return hid::busy;
     const bool gate_enabled = (CCM->CCGR2 & CCM_CCGR2_CG6_MASK) != 0;
     if (!gate_enabled) {
         CLOCK_EnableClock(kCLOCK_Ocotp);
@@ -293,15 +380,15 @@ void Console::start_temperature(Terminal& terminal, std::uint32_t now)
     const auto hot = (temperature_calibration_ & TEMPMON_HOTCOUNTMASK) >> TEMPMON_HOTCOUNTSHIFT;
     const auto room = (temperature_calibration_ & TEMPMON_ROOMCOUNTMASK) >> TEMPMON_ROOMCOUNTSHIFT;
     if (hot == 0 || room <= hot || (temperature_calibration_ & TEMPMON_HOTTEMPMASK) <= 25) {
-        respond(terminal, "Temperature calibration unavailable");
-        return;
+        return hid::unavailable;
     }
     TEMPMON->TEMPSENSE1_CLR = TEMPMON_TEMPSENSE1_MEASURE_FREQ_MASK; // One conversion.
     TEMPMON->TEMPSENSE0_CLR = TEMPMON_TEMPSENSE0_POWER_DOWN_MASK;
     TEMPMON->TEMPSENSE0_SET = TEMPMON_TEMPSENSE0_MEASURE_TEMP_MASK;
     temperature_started_ = now;
-    operation_port_ = &terminal;
+    operation_port_ = terminal;
     operation_ = Command::temperature;
+    return hid::pending;
 }
 
 void Console::service_temperature(std::uint32_t now)
@@ -310,7 +397,6 @@ void Console::service_temperature(std::uint32_t now)
     if (!elapsed) {
         return;
     }
-    auto& terminal = *operation_port_;
     const auto sense = TEMPMON->TEMPSENSE0;
     if (sense & TEMPMON_TEMPSENSE0_FINISHED_MASK) {
         const auto count = int((sense & TEMPMON_TEMPSENSE0_TEMP_CNT_MASK) >> TEMPMON_TEMPSENSE0_TEMP_CNT_SHIFT);
@@ -319,21 +405,21 @@ void Console::service_temperature(std::uint32_t now)
         const auto hot_c = int((temperature_calibration_ & TEMPMON_HOTTEMPMASK) >> TEMPMON_HOTTEMPSHIFT);
         const auto tenths = hot_c * 10 - (count - hot) * (hot_c - 25) * 10 / (room - hot);
         const auto magnitude = tenths < 0 ? -tenths : tenths;
-        respond(terminal, "MCU die temperature %s%d.%d C", tenths < 0 ? "-" : "", magnitude / 10, magnitude % 10);
+        hid_reply_.put(4, tenths, 2);
+        finish(hid::ok, "MCU die temperature %s%d.%d C", tenths < 0 ? "-" : "", magnitude / 10, magnitude % 10);
     } else if (elapsed >= 25) {
-        respond(terminal, "Temperature conversion timed out");
-    } else {
-        return;
+        finish(hid::timeout, "Temperature conversion timed out");
     }
-    cancel_operation();
 }
 
 void Console::cancel_operation()
 {
-    if (operation_port_ && operation_ == Command::temperature) {
+    if (operation_ == Command::temperature) {
         stop_temperature();
     }
     operation_port_ = nullptr;
+    operation_ = Command::none;
+    hid_ticket_ = 0;
 }
 
 void Console::begin_reset(ResetTarget target, std::uint32_t now)

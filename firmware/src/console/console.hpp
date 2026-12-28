@@ -13,6 +13,8 @@ public:
     Console(Board& board, UsbAudio& usb, Playback& playback)
         : board_(board), usb_(usb), playback_(playback) {}
     void service(std::uint32_t now);
+    hid::Status diagnostic(const hid::Work& work, hid::Report& reply, std::uint32_t now);
+    void disconnect_hid();
 
 private:
     struct Terminal {
@@ -23,11 +25,17 @@ private:
     void service_input(Terminal& terminal, std::uint32_t now, auto read);
     void respond(Terminal& terminal, const char* format, ...) __attribute__((format(printf, 3, 4)));
     void execute(Terminal& terminal, Command command, std::uint32_t now);
-    void start_dac(Terminal& terminal, Command command, std::uint32_t now);
+    hid::Status start_dac(Terminal* terminal, Command command, std::uint32_t now);
     void service_dac(std::uint32_t now);
-    void start_temperature(Terminal& terminal, std::uint32_t now);
+    hid::Status start_temperature(Terminal* terminal, std::uint32_t now);
     void service_temperature(std::uint32_t now);
+    void finish(hid::Status status, const char* format, auto... values);
     void cancel_operation();
+    hid::Report hid_reply_{};
+    std::uint32_t hid_ticket_{};
+    std::array<std::uint8_t, 58> dump_{};
+    std::uint32_t dump_generation_{};
+    bool dump_valid_{};
     void begin_reset(ResetTarget target, std::uint32_t now);
     void service_reset(std::uint32_t now);
 

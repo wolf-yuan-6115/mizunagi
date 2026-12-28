@@ -41,6 +41,7 @@ public:
         : hw_(hw), volume_(volume), analog_enabled_(analog_enabled) {}
 
     void service(std::uint32_t now, const PlaybackRequest& request);
+    unsigned phase() const { return static_cast<unsigned>(state_); }
     const char* phase_name() const;
     const char* fault_reason() const { return fault_reason_; }
     std::uint32_t fault_count() const { return fault_count_; }

@@ -58,6 +58,7 @@ add_executable(mizunagi.elf
     src/console/uart.cpp
     src/usb/descriptors.cpp
     src/usb/usb_audio.cpp
+    src/usb/control.cpp
     src/usb/usb_hid.cpp
     src/usb/protocol.cpp
     src/audio/playback.cpp
