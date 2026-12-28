@@ -78,14 +78,14 @@ void packet_to_block_test()
 
 void buffering_test()
 {
-    assert(PcmRing::capacity == 4096);
+    assert(PcmRing::capacity == 2048);
     for (const auto& rate : rates) {
         const auto prefill = PcmRing::prefill_frames(rate);
-        assert(prefill == (rate.hz == 384000 ? 3704 : rate.hz / 100));
+        assert(prefill == 3 * rate.block_frames());
         assert(prefill + 8 * rate.packet_bytes() / sizeof(StereoFrame) <= PcmRing::capacity);
         const auto target = rate.target_frames();
-        assert(std::abs(double(target) - rate.hz * 0.008) <= 0.5);
-        assert(prefill >= target + rate.block_frames());
+        assert(target == 2 * rate.block_frames());
+        assert(prefill - rate.block_frames() == target);
 
         // Check the fill correction independently of the long-term clock estimate.
         const auto feedback_at = [&](unsigned queued) {

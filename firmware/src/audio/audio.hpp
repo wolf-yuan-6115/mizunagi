@@ -15,7 +15,7 @@ struct Rate {
     unsigned bit_clock_divider;
 
     constexpr unsigned block_frames() const { return (hz + 999) / 1000; }
-    constexpr unsigned target_frames() const { return (hz * 8 + 500) / 1000; }
+    constexpr unsigned target_frames() const { return 2 * block_frames(); }
     constexpr unsigned packet_bytes() const { return ((hz + 7999) / 8000 + 1) * 8; }
 };
 
@@ -102,14 +102,13 @@ private:
 
 class PcmRing {
 public:
-    static constexpr unsigned capacity = 4096;
+    static constexpr unsigned capacity = 2048;
     static_assert((capacity & (capacity - 1)) == 0); // Index wrap uses a mask.
 
     static constexpr unsigned prefill_frames(const Rate& rate)
     {
-        // DMA checks once per block. Leave room for another block of USB packets at 384 kHz.
-        const unsigned headroom = 8 * rate.packet_bytes() / sizeof(StereoFrame);
-        return std::min<unsigned>(rate.hz / 100, capacity - headroom); // Up to 10 ms.
+        // Leave the target queued after the first DMA refill.
+        return rate.target_frames() + rate.block_frames();
     }
 
     // USB produces whole packets. DMA consumes whole frames, including at wrap.

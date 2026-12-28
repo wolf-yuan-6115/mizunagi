@@ -50,7 +50,7 @@ Send one command per line over UART or USB using Enter. Replies go back to the p
 | `log level debug` / `log level info` | Change log verbosity for both outputs until reboot. |
 | `reboot` | Disable the amp, complete audio power-down, and restart the MCU. |
 
-The PCM ring holds 4,096 stereo frames. Playback starts consuming PCM after a 10 ms prefill, capped at 3,704 frames (9.65 ms) at 384 kHz to leave room for incoming packets between DMA refills. USB feedback targets an average of 8 ms queued. At 192 kHz, the prefill is 1,920 frames and the target is 1,536 frames. Expect the instantaneous count in `audio stats` to fluctuate as DMA reads one block at a time.
+The PCM ring holds 2,048 stereo frames. Playback starts consuming PCM after three DMA blocks have queued (about 3 ms). USB feedback targets two blocks (about 2 ms). At 192 kHz the prefill is 576 frames and the target is 384 frames. At 384 kHz they are 1,152 and 768 frames respectively. Expect the instantaneous count in `audio stats` to fluctuate as DMA reads one block at a time.
 
 For a dropout, capture the `Stream faults` line and the timing line that follows it. The first names the fault, and the second preserves the measurements before automatic recovery. Each SAI start resets `audio timing`. The error counts in `audio stats` accumulate until reboot.
 
