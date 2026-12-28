@@ -258,9 +258,9 @@ void Analyzer::service(hid::Streams& streams, Word now)
         level_ = 0;
         frame_time_ = now;
     }
-    // Prioritize the next captured block over another octave. The foreground
-    // loop checks power and USB state between slices before coming back here.
-    if (level_ == octaves || capture.front())
+    // One FFT per foreground slice bounds the work and guarantees progress
+    // even when the next DMA block arrived while ingesting this one.
+    if (level_ == octaves)
         return;
     transform(level_++);
     if (level_ == octaves) {

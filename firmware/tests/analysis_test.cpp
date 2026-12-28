@@ -14,7 +14,8 @@ struct Result {
     unsigned vu{}, frames{};
 };
 
-Result measure(unsigned hz, double tone, bool single = false, bool filter = false, Byte sources = 0)
+Result measure(unsigned hz, double tone, bool single = false, bool filter = false, Byte sources = 0,
+               bool fragmented = false)
 {
     hid::Streams streams;
     Analyzer a{};
@@ -48,10 +49,25 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
             samples[i] = {x, single ? 0 : -x};
         }
         auto block = std::span{samples}.first(size);
-        capture.push(block, 0);
-        if (filter)
-            dsp.process(block);
-        capture.push(block, 1);
+        auto push = [&](std::span<StereoFrame> frames) {
+            capture.push(frames, 0);
+            if (filter)
+                dsp.process(frames);
+            capture.push(frames, 1);
+        };
+        if (fragmented) {
+            // Queue three fragments before servicing. Odd boundaries must
+            // carry the half-band phase through the next capture.
+            push(block.first(13));
+            push(block.subspan(13, 17));
+            push(block.subspan(30));
+            // Service the first two fragments before the millisecond tick
+            // so both FFT windows end on the same input sample.
+            a.service(streams, ms - 1);
+            a.service(streams, ms - 1);
+        } else {
+            push(block);
+        }
         if (a.vu_due(ms))
             a.vu(streams, capture.take(), ms);
         for (int j = 0; j < 9; ++j)
@@ -82,10 +98,46 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
     assert(!capture.front() && !capture.take().samples && !a.vu_due(2100));
     return result;
 }
+
+void test_continuous_capture()
+{
+    // Model a DMA producer one block ahead of the foreground.
+    // Every octave must make progress even when the queue never empties.
+    hid::Streams streams;
+    hid::Report request{16, 1, hid::subscribe, 0, 1};
+    request.put(0, 3, 1);
+    request.put(1, 2, 1);
+    auto reply = request.reply();
+    assert(streams.command(request, reply, 0, true, true) == hid::ok);
+    Analyzer engine{};
+    const auto reset = engine.configure(streams, 384000, 0);
+    capture.configure(engine.active(), streams.sources(), reset);
+    StereoFrame block[max_block_frames]{};
+    block[17] = {INT32_MAX, INT32_MIN};
+    capture.push(block, 1);
+    unsigned frames = 0;
+    for (unsigned ms = 1; ms <= 310; ++ms) {
+        capture.push(block, 0);
+        capture.push(block, 1);
+        engine.service(streams, ms);
+        assert(capture.front());
+        while (const auto* part = streams.next()) {
+            assert((*part)[0] == 3 && (*part)[1] == 1 && ((*part)[3] & 1));
+            frames += (*part)[2];
+            streams.delivered();
+        }
+    }
+    assert(frames == 9 && !engine.missed() && !capture.drops());
+    auto stats = capture.take();
+    assert(stats.samples == 310 * max_block_frames && stats.clips == 3);
+    streams.reset();
+    capture.configure(0, 0, 3);
+}
 } // namespace
 
 void test_analysis()
 {
+    test_continuous_capture();
     // Cold one-shot, no renewal. Allow bass history to warm up and ensure
     // that delivery releases ownership and leaves no residual capture.
     hid::Streams one;
@@ -116,6 +168,11 @@ void test_analysis()
                     it - result.spectrum.begin(), *it, result.left, result.peak);
         assert(it - result.spectrum.begin() == 54 && *it >= 219 && *it <= 223);
         assert(result.left == 222 && result.right == 222 && result.peak == 228 && result.flags == 1);
+    }
+    for (auto rate : {352800u, 384000u}) {
+        const auto whole = measure(rate, 1234, false, true, 3);
+        const auto split = measure(rate, 1234, false, true, 3, true);
+        assert(whole.spectrum == split.spectrum && whole.left == split.left && whole.peak == split.peak);
     }
     auto mono = measure(48000, 1000, true);
     assert(!mono.right && mono.left == 222 && mono.spectrum[54] >= 213 && mono.spectrum[54] <= 217);

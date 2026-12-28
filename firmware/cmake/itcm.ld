@@ -36,6 +36,7 @@
     *capture.cpp.obj(.text.* .rodata*)
     /* Keep the hot decimation and FFT loops clear of XIP cache misses. */
     *analysis.cpp.obj(.text.*Analyzer*ingest*)
+    *arm_common_tables.c.obj(.rodata.twiddleCoef_256)
     *arm_cfft_f32.c.obj(.text.*)
     *arm_cfft_radix8_f32.c.obj(.text.*)
     *arm_bitreversal2.c.obj(.text.arm_bitreversal_32)

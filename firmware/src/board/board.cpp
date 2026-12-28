@@ -27,6 +27,9 @@ constexpr std::uint32_t converter_startup_ms = 100;
 alignas(32) __attribute__((section(".dma"))) PcmRing pcm;
 alignas(32) __attribute__((section(".dma"))) std::array<StereoFrame, max_block_frames> pcm_blocks[2];
 alignas(32) __attribute__((section(".dma"))) edma_tcd_t audio_tcds[2];
+// Only DMA buffers need non-cacheable OCRAM. Keep the working PCM in
+// DTCM when multiple readers need the same block for EQ and analysis.
+std::array<StereoFrame, max_block_frames> processing_block;
 std::atomic<std::uint32_t> ticks;
 std::atomic<std::uint32_t> tick_wraps;
 Board* board_instance;
@@ -487,13 +490,19 @@ bool Board::refill(std::span<StereoFrame> block)
     if (!accepting_.load(std::memory_order_acquire) || (!data_ready() && pcm.size() < prefill_frames_)) {
         return false;
     }
-    const auto copied = pcm.read(block);
-    auto samples = block.first(copied);
-    if (analysis::capture.enabled()) {
+    const bool measuring = analysis::capture.enabled();
+    auto work = measuring ? std::span{processing_block}.first(block.size()) : block;
+    const auto copied = pcm.read(work);
+    auto samples = work.first(copied);
+    if (measuring) {
         analysis::capture.push(samples, 0);
         const auto l = eq::processor.clips(0), r = eq::processor.clips(1);
         eq::processor.process(samples);
         analysis::capture.push(samples, 1, (l != eq::processor.clips(0)) | ((r != eq::processor.clips(1)) << 1));
+        // Include the zero-padded underrun tail. Fixed stereo copies avoid
+        // the byte transfers used by nano libc for variable-size memcpy.
+        for (unsigned i = 0; i < block.size(); ++i)
+            block[i] = work[i];
     } else {
         eq::processor.process(samples);
     }
