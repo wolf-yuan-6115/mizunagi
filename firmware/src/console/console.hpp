@@ -39,6 +39,7 @@ private:
     struct Terminal {
         ConsoleLine input;
         logging::Line pending_reply{};
+        std::size_t help_index{console_commands.size()};
     };
 
     void service_input(Terminal& terminal, std::uint32_t now, auto read);

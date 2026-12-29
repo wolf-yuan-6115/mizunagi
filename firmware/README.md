@@ -102,6 +102,7 @@ Connect a 3.3 V UART adapter with its RX to TP6, TX to TP7, and ground to TP2. U
 
 | Command | Output or action |
 | --- | --- |
+| `help` | List the available commands. |
 | `status` | Overall USB, jack, playback, DAC, and amp state. |
 | `dac info` / `dac dump` / `dac lock` | Chip ID, register values, or DPLL lock and measured sample rate. |
 | `power status` | Power sequencing phase and rail states. |

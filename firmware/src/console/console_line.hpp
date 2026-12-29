@@ -21,14 +21,35 @@
 
 #include <array>
 #include <string_view>
-#include <utility>
 
 namespace mizunagi {
 
 enum class Command {
-    none, invalid, status, dac_info, dac_dump, dac_lock, power_status, usb_status,
+    none, invalid, help, status, dac_info, dac_dump, dac_lock, power_status, usb_status,
     audio_stats, audio_timing, temperature, log_debug, log_info, reboot,
 };
+
+struct CommandInfo {
+    const char* name;
+    Command command;
+    const char* summary;
+};
+
+inline constexpr auto console_commands = std::to_array<CommandInfo>({
+    {"help", Command::help, "List commands"},
+    {"status", Command::status, "Overall device state"},
+    {"dac info", Command::dac_info, "DAC chip ID and status"},
+    {"dac dump", Command::dac_dump, "DAC register values"},
+    {"dac lock", Command::dac_lock, "DPLL lock and measured sample rate"},
+    {"power status", Command::power_status, "Power phase and rail states"},
+    {"usb status", Command::usb_status, "USB state and event counters"},
+    {"audio stats", Command::audio_stats, "Buffer fill and error counts"},
+    {"audio timing", Command::audio_timing, "Packet and interrupt timing"},
+    {"temp", Command::temperature, "MCU temperature"},
+    {"log level debug", Command::log_debug, "Show debug logs"},
+    {"log level info", Command::log_info, "Hide debug logs"},
+    {"reboot", Command::reboot, "Shut down audio and restart"},
+});
 
 class ConsoleLine {
 public:
@@ -57,24 +78,9 @@ private:
             return Command::none;
         }
         line = {line.data() + start, line.find_last_not_of(" \t") - start + 1};
-        using std::literals::operator""sv;
-        static constexpr std::array names{
-            std::pair{"status"sv, Command::status},
-            std::pair{"dac info"sv, Command::dac_info},
-            std::pair{"dac dump"sv, Command::dac_dump},
-            std::pair{"dac lock"sv, Command::dac_lock},
-            std::pair{"power status"sv, Command::power_status},
-            std::pair{"usb status"sv, Command::usb_status},
-            std::pair{"audio stats"sv, Command::audio_stats},
-            std::pair{"audio timing"sv, Command::audio_timing},
-            std::pair{"temp"sv, Command::temperature},
-            std::pair{"log level debug"sv, Command::log_debug},
-            std::pair{"log level info"sv, Command::log_info},
-            std::pair{"reboot"sv, Command::reboot},
-        };
-        for (const auto& [name, command] : names) {
-            if (line == name) {
-                return command;
+        for (const auto& entry : console_commands) {
+            if (line == entry.name) {
+                return entry.command;
             }
         }
         return Command::invalid;

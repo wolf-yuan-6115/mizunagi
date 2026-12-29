@@ -72,6 +72,11 @@ void Console::service_input(Terminal& terminal, std::uint32_t now, auto read)
     if (terminal.pending_reply.size || operation_port_ == &terminal) {
         return;
     }
+    if (terminal.help_index < console_commands.size()) {
+        const auto& entry = console_commands[terminal.help_index++];
+        respond(terminal, "%-15s  %s", entry.name, entry.summary);
+        return;
+    }
     char byte;
     for (unsigned budget = 0; budget < 64 && read(byte); ++budget) {
         if (const auto command = terminal.input.add(byte); command != Command::none) {
@@ -129,6 +134,9 @@ void Console::service(std::uint32_t now)
 void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
 {
     switch (command) {
+    case Command::help:
+        terminal.help_index = 0;
+        break;
     case Command::status: {
         const auto usb = usb_.state();
         const auto power = Board::audio_power_state();
@@ -210,7 +218,7 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
         logging::write(logging::Level::info, &terminal == &uart_ ? "uart" : "usb", "Reboot requested");
         break;
     case Command::invalid:
-        respond(terminal, "Invalid command");
+        respond(terminal, "Invalid command, try help");
         break;
     case Command::none:
         break;

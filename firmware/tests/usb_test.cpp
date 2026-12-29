@@ -305,6 +305,7 @@ void console_line_test()
     };
     assert(enter("  status\t", '\r') == Command::status);
     assert(line.add('\n') == Command::none);
+    assert(enter("help") == Command::help);
     assert(enter("dac info") == Command::dac_info);
     assert(enter("dac dump") == Command::dac_dump);
     assert(enter("dac lock") == Command::dac_lock);
