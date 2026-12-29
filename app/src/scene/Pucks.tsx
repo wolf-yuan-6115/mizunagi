@@ -81,7 +81,7 @@ function slot({ x, y, columns, scale }: Tray, index: number): Point {
 }
 
 /** The device has ten filters, so there are ten pucks. Those on the graph shape the sound. */
-export function Pucks({ mizunagi, bands, shown, water, toPlane, selected, focused, onSelect }: {
+export function Pucks({ mizunagi, bands, shown, water, toPlane, selected, focused, onHover, onSelect }: {
   mizunagi: Mizunagi
   bands: Band[]
   shown: boolean
@@ -89,6 +89,7 @@ export function Pucks({ mizunagi, bands, shown, water, toPlane, selected, focuse
   toPlane: (ray: Ray) => Point | null
   selected: number | null
   focused: number | null
+  onHover: (band: number | null) => void
   onSelect: (band: number | null) => void
 }) {
   const narrow = useThree((state) => state.size.width < WIDE)
@@ -147,6 +148,7 @@ export function Pucks({ mizunagi, bands, shown, water, toPlane, selected, focuse
           toPlane={toPlane}
           selected={selected === index}
           focused={focused === index}
+          onHover={onHover}
           onSelect={onSelect}
           wheel={!narrow}
           onPlace={(patch) => mizunagi.setBand(index, patch)}
@@ -165,7 +167,7 @@ interface Grab {
   start: Point
 }
 
-function Puck({ band, index, home, size, tray, plateScale, shown, water, toPlane, selected, focused, wheel, onSelect, onPlace, openHz }: {
+function Puck({ band, index, home, size, tray, plateScale, shown, water, toPlane, selected, focused, wheel, onHover, onSelect, onPlace, openHz }: {
   band: Band
   index: number
   home: Point
@@ -180,6 +182,7 @@ function Puck({ band, index, home, size, tray, plateScale, shown, water, toPlane
   focused: boolean
   /** The wheel sets Q. Off where it scrolls the page. */
   wheel: boolean
+  onHover: (band: number | null) => void
   onSelect: (band: number | null) => void
   onPlace: (patch: Partial<Band>) => void
   openHz: () => number
@@ -328,8 +331,12 @@ function Puck({ band, index, home, size, tray, plateScale, shown, water, toPlane
         onPointerOver={(event) => {
           event.stopPropagation()
           setHovered(true)
+          onHover(index)
         }}
-        onPointerOut={() => setHovered(false)}
+        onPointerOut={() => {
+          setHovered(false)
+          onHover(null)
+        }}
       >
         <circleGeometry args={[RADIUS + 1.2, 24]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />

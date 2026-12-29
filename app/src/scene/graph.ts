@@ -26,6 +26,7 @@ export const HEIGHT = 104
 const RANGE_DB = 16 // EQ gain at the near and far edges
 
 export const ACCENT = '#6cb4ff'
+export const BAND = '#3d84ff'
 
 export interface Point {
   x: number
