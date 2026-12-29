@@ -144,7 +144,7 @@ just flash
 On Linux, grant your user access to the running firmware's `hidraw` device and to the NXP devices `1fc9:0145` and `15a2:0073`. For the default bench image, add the following rule to `/etc/udev/rules.d/70-mizunagi.rules`, reload the udev rules, and reconnect the board. Use your configured VID and PID for a custom image. [HIDAPI rules](https://github.com/libusb/hidapi/blob/master/udev/69-hid.rules) · [NXP Linux USB setup](https://spsdk.readthedocs.io/en/stable/examples/_knowledge_base/installation_guide.html#usb-under-linux)
 
 ```udev
-KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0001", ATTRS{manufacturer}=="Mizunagi", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="51ea", ATTRS{manufacturer}=="Mizunagi", TAG+="uaccess"
 ```
 
 For older firmware or manual recovery, hold Boot, press and release Reset, and keep Boot held until reset releases. Then run `just flash`.

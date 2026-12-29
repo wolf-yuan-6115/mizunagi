@@ -37,8 +37,9 @@ namespace {
 
 void descriptor_test()
 {
-    uac::Descriptors descriptors({0x1209, 1, 499});
+    uac::Descriptors descriptors({0x1209, 0x51ea, 499});
     assert(descriptors.device[8] == 9 && descriptors.device[9] == 0x12);
+    assert(descriptors.device[10] == 0xea && descriptors.device[11] == 0x51);
     assert(descriptors.high_speed[8] == 250);
     for (const bool high_speed : {false, true}) {
         for (const bool other_speed : {false, true}) {
@@ -141,7 +142,7 @@ void hid_capability_test()
 {
     using namespace hid;
     Capabilities device{
-        .identity = {0x1209, 1, 500},
+        .identity = {0x1209, 0x51ea, 500},
         .rate_mask = 0xa5,
         .amp_enabled = true,
         .qualified = false,
@@ -161,7 +162,7 @@ void hid_capability_test()
     const auto* p = info.payload();
     assert(p[0] == 0x1f && p[1] == 0x1f && p[2] == 1 && p[3] == MIZUNAGI_USB_CDC);
     assert(p[4] == 0xa5 && p[5] == 64 && p[6] == 1 && p[7] == 1);
-    assert(read(p + 8, 2) == 0x1209 && read(p + 10, 2) == 1);
+    assert(read(p + 8, 2) == 0x1209 && read(p + 10, 2) == 0x51ea);
     assert(query(0, {true, false, true}).payload()[1] == 0x13);
     assert(query(0, {false, true, true}).payload()[1] == 0x13);
     assert(query(0, {true, true, false}).payload()[1] == 0x0f);

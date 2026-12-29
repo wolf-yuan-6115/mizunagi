@@ -35,7 +35,7 @@ def usb_device(path, identity, **metadata):
 class FlashTest(unittest.TestCase):
     def setUp(self):
         self.hid = Mock()
-        self.app = usb_device(b"app", (0x1209, 1), usage_page=0xFF31, usage=1,
+        self.app = usb_device(b"app", (0x1209, 0x51EA), usage_page=0xFF31, usage=1,
                               manufacturer_string="Mizunagi", product_string="Mizunagi USB Audio")
         self.rom = usb_device(b"rom", flash.ROM_ID)
         self.loader = usb_device(b"loader", flash.LOADER_ID)

@@ -133,6 +133,8 @@ export class FakeDevice extends EventTarget {
     }
     switch (op) {
       case Op.caps:
+        out.setUint16(8, FILTER.vendorId, true)
+        out.setUint16(10, FILTER.productId, true)
         bytes.set(new TextEncoder().encode('Mizunagi simulated board\0'), 12)
         return ok(37)
       case Op.diagnostic:

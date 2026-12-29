@@ -49,9 +49,8 @@ if(rate_mask EQUAL 0)
 endif()
 
 if(MIZUNAGI_USB_VID STREQUAL "" AND MIZUNAGI_USB_PID STREQUAL "" AND NOT MIZUNAGI_RELEASE)
-    # pid.codes reserves this shared pair for private lab testing only.
     set(MIZUNAGI_USB_VID 0x1209)
-    set(MIZUNAGI_USB_PID 0x0001)
+    set(MIZUNAGI_USB_PID 0x51EA)
 endif()
 foreach(id MIZUNAGI_USB_VID MIZUNAGI_USB_PID)
     if(NOT ${id} MATCHES "^0x[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]$")

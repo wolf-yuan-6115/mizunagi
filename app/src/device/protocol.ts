@@ -20,7 +20,7 @@
 // Mizunagi HID protocol revision 1. Mirrors firmware/src/usb/protocol.hpp.
 // Offsets count from the report ID, as in the firmware.
 
-export const FILTER = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xff31, usage: 1 }
+export const FILTER = { vendorId: 0x1209, productId: 0x51ea, usagePage: 0xff31, usage: 1 }
 export const FEATURE = 0x10
 export const VU = 2
 export const SPECTRUM = 3

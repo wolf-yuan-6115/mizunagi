@@ -35,7 +35,7 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 
 Each firmware link checks the binary's FlexSPI Configuration Block (FCB), IVT, and reset vectors. CMake options go after `just build`. Use `just build --fresh` when switching compilers or to restore the private bench defaults.
 
-With a fresh CMake cache, `just build` produces a private bench image with all eight rates enabled, headphone output enabled, and a 500 mA bus-powered descriptor. The DAC starts at −60 dB or the current volume if it is quieter. The configured volume limit applies throughout startup. [Shared private test VID/PID](https://pid.codes/1209/0001/)
+With a fresh CMake cache, `just build` produces a private bench image with USB VID/PID `1209:51EA`, all eight rates enabled, headphone output enabled, and a 500 mA bus-powered descriptor. The DAC starts at −60 dB or the current volume if it is quieter. The configured volume limit applies throughout startup.
 
 | CMake option | Purpose |
 | --- | --- |
