@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+firmware:
+  stage: build
+  image: debian:trixie-slim
+  parallel:
+    matrix:
+      - { FIRMWARE: mizunagi,             CDC: "OFF", ITCM: "ON" }
+      - { FIRMWARE: mizunagi-cdc,         CDC: "ON",  ITCM: "ON" }
+      - { FIRMWARE: mizunagi-no-itcm,     CDC: "OFF", ITCM: "OFF" }
+      - { FIRMWARE: mizunagi-cdc-no-itcm, CDC: "ON",  ITCM: "OFF" }
+  before_script:
+    - apt-get update
+    - >-
+      apt-get install -y --no-install-recommends
+      ca-certificates cmake curl git just libusb-1.0-0 ninja-build python3-venv xz-utils
+    - cd firmware
+    - toolchain=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi
+    - curl -fL --retry 3 -o arm.tar.xz "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$toolchain.tar.xz"
+    - echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  arm.tar.xz" | sha256sum -c -
+    - tar -xf arm.tar.xz
+    - export ARM_GNU_ROOT="$PWD/$toolchain"
+    - python3 -m venv .venv
+    - . .venv/bin/activate
+    - pip install west==1.5.0
+    - just bootstrap
+    - pip install -r .deps/sdk/mcuxsdk/scripts/requirements-base.txt
+  script:
+    - just prepare-flashloader
+    - just build --fresh -DMIZUNAGI_USB_CDC="$CDC" -DMIZUNAGI_ITCM="$ITCM"
+    - cp build/rt1010-flashloader/ivt_flashloader.bin ../ivt_flashloader.bin
+    - cp build/firmware/mizunagi.bin "../$FIRMWARE.bin"
+  artifacts:
+    name: "${FIRMWARE}-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - ivt_flashloader.bin
+      - "${FIRMWARE}.bin"

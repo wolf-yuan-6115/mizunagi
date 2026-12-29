@@ -44,6 +44,17 @@ The image is written to `build/firmware/mizunagi.bin`. Pass CMake options after 
 
 See [`AGENTS.md`](AGENTS.md#build-configuration) for the other options and release requirements.
 
+### GitLab CI downloads
+
+Each firmware job produces a ZIP with `ivt_flashloader.bin` and one bench firmware image. Choose the image by its filename.
+
+| Firmware | USB CDC | ITCM |
+| --- | --- | --- |
+| `mizunagi.bin` (default) | Off | On |
+| `mizunagi-cdc.bin` | On | On |
+| `mizunagi-no-itcm.bin` | Off | Off |
+| `mizunagi-cdc-no-itcm.bin` | On | Off |
+
 ## Flash via ROM USB
 
 Connect one board and run:
