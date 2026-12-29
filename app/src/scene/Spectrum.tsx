@@ -93,7 +93,7 @@ const fragmentShader = /* glsl */ `
 
     float grid = max(max(stroke(vUv.x - ${hzToAxis(100).toFixed(5)}, 1.0), stroke(vUv.x - ${hzToAxis(1000).toFixed(5)}, 1.0)),
                      stroke(vUv.x - ${hzToAxis(10000).toFixed(5)}, 1.0));
-    vec4 color = vec4(light, grid * 0.07);
+    vec4 color = vec4(light, grid * showCurve * 0.07);
     float gains = max(max(stroke(vUv.y - ${yOf(MAX_GAIN)}, 1.0), stroke(vUv.y - ${yOf(-MAX_GAIN)}, 1.0)), stroke(vUv.y - 0.5, 1.0));
     color = over(vec4(light, gains * showCurve * 0.12), color);
 
@@ -127,7 +127,7 @@ export function Spectrum({ mizunagi, shown, editing, profile, rate, selected, fo
   mizunagi: Mizunagi
   /** Runs out from the device, or back into it. */
   shown: boolean
-  /** Shows the EQ curve and its pucks. */
+  /** Shows the scales, the EQ curve and its pucks. */
   editing: boolean
   profile: Profile
   rate: number
@@ -138,7 +138,7 @@ export function Spectrum({ mizunagi, shown, editing, profile, rate, selected, fo
   saves: number
 }) {
   const plane = useRef<Group>(null)
-  const gains = useRef<Group>(null)
+  const marks = useRef<Group>(null)
   const narrow = useThree((state) => state.size.width < WIDE)
   const label = narrow ? 10 : LABEL
   const toPlane = usePlane(plane)
@@ -193,9 +193,9 @@ export function Spectrum({ mizunagi, shown, editing, profile, rate, selected, fo
 
     const { showCurve, reveal, rings } = material.uniforms
     showCurve.value = approach(showCurve.value, Number(editing), 8, delta)
-    if (gains.current) {
-      gains.current.visible = showCurve.value > 0.01
-      for (const mesh of gains.current.children) {
+    if (marks.current) {
+      marks.current.visible = showCurve.value > 0.01
+      for (const mesh of marks.current.children) {
         ;((mesh as Mesh).material as Material).opacity = showCurve.value * LABEL_OPACITY
       }
     }
@@ -222,10 +222,10 @@ export function Spectrum({ mizunagi, shown, editing, profile, rate, selected, fo
       >
         <planeGeometry args={[WIDTH, HEIGHT]} />
       </mesh>
-      {TICKS.map(([hz, text]) => (
-        <Label key={hz} text={text} height={label} x={hzToX(hz)} y={HEIGHT + label} opacity={LABEL_OPACITY} />
-      ))}
-      <group ref={gains} visible={false}>
+      <group ref={marks} visible={false}>
+        {TICKS.map(([hz, text]) => (
+          <Label key={hz} text={text} height={label} x={hzToX(hz)} y={HEIGHT + label} opacity={0} />
+        ))}
         {[MAX_GAIN, 0, -MAX_GAIN].map((gain) => (
           <Label
             key={gain}

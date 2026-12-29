@@ -80,7 +80,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Keep controls thin and flat. A light tile in a dark groove is the chosen one.
 - Motion comes from the water: a ring when a puck lands and a larger one when a save succeeds. Do not delay input for it, and let the curve settle on the real response within a second.
 - The lid light in `src/scene/Case.tsx` is matched to a photo of the device. The LEDs blend into one strip, and the light fades through the resin and shows on the crests of the ripples. LED values are linear light, and a dimmed bar keeps its shape and gets darker. Do not copy the white core that cameras show, as that is overexposure.
-- Keep EQ curves, pucks and controls in the EQ view, which looks straight down so the graph is flat.
+- Keep EQ curves, scales, pucks and controls in the EQ view, which looks straight down so the graph is flat.
 - Let the scene show state. The USB cable appears when the device is connected, and the headphone plug when the jack reports one. Do not add text that explains the interface.
 - Show only values read from the device.
 - The status view shows values and has no controls. A count that rises while it is open shows the increase in the warning color.
