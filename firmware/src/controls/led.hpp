@@ -26,11 +26,11 @@ namespace mizunagi {
 class LedStrip {
 public:
     void initialize();
-    void service(const LedFrame& frame, LedTiming timing, bool blackout);
+    void service(const LedFrame& frame, bool refresh, bool blackout);
     static void handle_dma_error();
 
 private:
-    void start(const LedFrame& frame, LedTiming timing);
+    void start(const LedFrame& frame);
     static void stop();
 
     LedFrames frames_;

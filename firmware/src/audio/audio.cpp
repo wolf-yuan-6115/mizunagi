@@ -41,24 +41,12 @@ void StereoPeak::add(std::span<const std::byte> packet)
     pending_ = peak;
 }
 
-std::uint32_t StereoPeak::sample_at_hz(std::uint32_t now, unsigned hz)
+std::uint32_t StereoPeak::sample(bool refresh)
 {
-    // Carry fractional windows across millisecond ticks (9, 8, 8 ms at 120 Hz).
-    // After a stall, publish the accumulated peak once and skip missed windows.
-    const auto elapsed = now - sampled_at_;
-    if (sampled_ && elapsed < 1000) {
-        const auto phase = phase_ + elapsed * hz;
-        if (phase < 1000) {
-            return displayed_;
-        }
-        phase_ = phase % 1000;
-    } else {
-        phase_ = 0;
+    if (refresh) {
+        displayed_ = pending_;
+        pending_ = 0;
     }
-    sampled_at_ = now;
-    sampled_ = true;
-    displayed_ = pending_;
-    pending_ = 0;
     return displayed_;
 }
 

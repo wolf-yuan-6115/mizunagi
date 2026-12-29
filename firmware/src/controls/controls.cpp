@@ -261,7 +261,6 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
 LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned percent,
                             bool adjusted, bool muted, std::uint32_t peak)
 {
-    timing_ = LedTiming::normal;
     const unsigned elapsed = now - last_update_;
     last_update_ = now;
 
@@ -370,7 +369,6 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
         volume_during_intro_ = false;
     }
     if (overlay_progress_ == 0) {
-        timing_ = LedTiming::vu;
         return base;
     }
     if (overlay_progress_ <= overlay_fade_ms) {
@@ -379,24 +377,39 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
     return mix({}, volume, overlay_progress_ - overlay_fade_ms, overlay_fade_ms);
 }
 
+bool LedRefresh::due(std::uint32_t now)
+{
+    // Share one 9/8/8 ms cadence between peak capture and every animation.
+    // Skip missed frames after a stall rather than replaying them in a burst.
+    if (last_ && now - *last_ < 1000) {
+        const auto phase = phase_ + (now - *last_) * led_refresh_hz;
+        if (phase < 1000) {
+            return false;
+        }
+        phase_ = phase % 1000;
+    } else {
+        phase_ = 0;
+    }
+    last_ = now;
+    return true;
+}
+
 bool LedFrames::ready(std::uint32_t now, const LedFrame& frame, bool blackout)
 {
     if (latch_until_ && reached(now, *latch_until_)) {
         latch_until_.reset();
     }
-    if (next_update_ && reached(now, *next_update_)) {
-        next_update_.reset();
+    if (retry_at_ && reached(now, *retry_at_)) {
+        retry_at_.reset();
     }
-    return !sending() && !latch_until_ && shown_ != frame && (!next_update_ || (blackout && !failed_blackout_));
+    return !sending() && !latch_until_ && shown_ != frame && (!retry_at_ || (blackout && !failed_blackout_));
 }
 
-void LedFrames::start(std::uint32_t now, const LedFrame& frame, LedTiming timing)
+void LedFrames::start(std::uint32_t now, const LedFrame& frame)
 {
     pending_ = frame;
     deadline_ = now + 3;
-    // StereoPeak controls the cadence. Allow the shortest window here so
-    // a skipped (unchanged) frame cannot put the two clocks out of phase.
-    next_update_ = now + (timing == LedTiming::vu ? 1000 / vu_refresh_hz : led_refresh_ms);
+    retry_at_.reset();
 }
 
 bool LedFrames::timed_out(std::uint32_t now) const
@@ -414,7 +427,7 @@ void LedFrames::finish(std::uint32_t idle_at, bool success)
     } else {
         shown_.reset();
         failed_blackout_ = pending_ == LedFrame{};
-        next_update_ = idle_at + led_refresh_ms;
+        retry_at_ = idle_at + 34; // Back off on transfer faults.
     }
     pending_.reset();
 }

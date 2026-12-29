@@ -65,7 +65,7 @@ public:
     unsigned deliveries() const { return deliveries_; }
     void irq();
     void sample_vbus();
-    UsbDisplayState display_state(std::uint32_t now);
+    UsbDisplayState display_state(bool refresh);
     PlaybackRequest request() const;
     UsbState state() const;
 #if MIZUNAGI_USB_CDC

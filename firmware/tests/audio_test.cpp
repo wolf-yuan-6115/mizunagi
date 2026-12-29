@@ -219,34 +219,36 @@ void volume_test()
 void stereo_peak_test()
 {
     StereoPeak peak;
-    assert(peak.sample_at_hz(0xfffffff8, vu_refresh_hz) == 0);
+    LedRefresh refresh;
+    assert(peak.sample(refresh.due(0xfffffff8)) == 0);
     constexpr std::array left{StereoFrame{-400, 0}};
     constexpr std::array right{StereoFrame{0, 600}};
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample_at_hz(0, vu_refresh_hz) == 0);
-    assert(peak.sample_at_hz(1, vu_refresh_hz) == 400);
+    assert(peak.sample(refresh.due(0)) == 0);
+    assert(peak.sample(refresh.due(1)) == 400);
     peak.add(std::as_bytes(std::span{right}));
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample_at_hz(9, vu_refresh_hz) == 600);
+    assert(peak.sample(refresh.due(9)) == 600);
     constexpr std::array opposite{StereoFrame{12345, -12345}};
     peak.add(std::as_bytes(std::span{opposite}));
-    assert(peak.sample_at_hz(17, vu_refresh_hz) == 12345);
+    assert(peak.sample(refresh.due(17)) == 12345);
     constexpr std::array full{StereoFrame{std::numeric_limits<std::int32_t>::max(),
                                           std::numeric_limits<std::int32_t>::min()}};
     peak.add(std::as_bytes(std::span{full}));
-    assert(peak.sample_at_hz(26, vu_refresh_hz) == 0x80000000u);
-    assert(peak.sample_at_hz(34, vu_refresh_hz) == 0);
+    assert(peak.sample(refresh.due(26)) == 0x80000000u);
+    assert(peak.sample(refresh.due(34)) == 0);
     peak.add(std::as_bytes(std::span{full}));
     peak.reset();
-    assert(peak.sample_at_hz(35, vu_refresh_hz) == 0);
+    refresh = {};
+    assert(peak.sample(refresh.due(35)) == 0);
     peak.add(std::as_bytes(std::span{right}));
-    assert(peak.sample_at_hz(83, vu_refresh_hz) == 600); // One peak after a delayed poll.
-    assert(peak.sample_at_hz(83, vu_refresh_hz) == 600);
-    assert(peak.sample_at_hz(85, vu_refresh_hz) == 0);
+    assert(peak.sample(refresh.due(83)) == 600); // One peak after a delayed poll.
+    assert(peak.sample(refresh.due(83)) == 600);
+    assert(peak.sample(refresh.due(85)) == 0);
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample_at_hz(5000, vu_refresh_hz) == 400);
-    assert(peak.sample_at_hz(5008, vu_refresh_hz) == 400);
-    assert(peak.sample_at_hz(5009, vu_refresh_hz) == 0);
+    assert(peak.sample(refresh.due(5000)) == 400);
+    assert(peak.sample(refresh.due(5008)) == 400);
+    assert(peak.sample(refresh.due(5009)) == 0);
 }
 
 } // namespace

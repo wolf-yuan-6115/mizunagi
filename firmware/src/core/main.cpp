@@ -38,6 +38,7 @@ void firmware_main()
     UsbAudio usb(board, volume, settings::identity, settings::rate_mask);
     Playback playback(board, volume, settings::amp_enabled);
     LedStrip leds;
+    LedRefresh led_refresh;
     LedDisplay display(settings::loudest);
     VolumeButtons volume_buttons;
     DebouncedButton mode;
@@ -71,7 +72,8 @@ void firmware_main()
     for (;;) {
         usb.sample_vbus();
         const auto now = Board::milliseconds();
-        const auto state = usb.display_state(now);
+        const bool refresh = led_refresh.due(now);
+        const auto state = usb.display_state(refresh);
         const bool buttons_enabled = state.link != DisplayLink::off;
         const auto press = volume_buttons.update(Board::button_pressed(18), Board::button_pressed(17),
                                                  now, buttons_enabled);
@@ -118,7 +120,7 @@ void firmware_main()
         }
         const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak,
                                           state.activity || plug_changed);
-        leds.service(frame, display.timing(), state.link != DisplayLink::streaming && frame == LedFrame{});
+        leds.service(frame, refresh, state.link != DisplayLink::streaming && frame == LedFrame{});
         hid_control.service();
         console.service(Board::milliseconds());
         // Don't spend the next USB interval asleep with PCM queued for analysis.

@@ -45,13 +45,13 @@ void LedStrip::initialize()
 {
     CLOCK_EnableClock(kCLOCK_Lpspi2);
     DMAMUX_SetSource(DMAMUX, led_channel, kDmaRequestMuxLPSPI2Tx);
-    start({}, LedTiming::normal);
+    start({});
     while (frames_.sending()) {
-        service({}, LedTiming::normal, false);
+        service({}, false, false);
     }
 }
 
-void LedStrip::start(const LedFrame& frame, LedTiming timing)
+void LedStrip::start(const LedFrame& frame)
 {
     encode_led_frame(waveform, frame);
     InterruptGuard guard;
@@ -76,7 +76,7 @@ void LedStrip::start(const LedFrame& frame, LedTiming timing)
     EDMA_SetModulo(DMA0, led_channel, kEDMA_ModuloDisable, kEDMA_Modulo8bytes);
     IOMUXC_SetPinMux(IOMUXC_GPIO_AD_01_LPSPI2_PCS1, 0);
     __DSB();
-    frames_.start(Board::milliseconds(), frame, timing);
+    frames_.start(Board::milliseconds(), frame);
     EDMA_EnableChannelInterrupts(DMA0, led_channel, kEDMA_ErrorInterruptEnable);
     DMAMUX_EnableChannel(DMAMUX, led_channel);
     EDMA_EnableChannelRequest(DMA0, led_channel);
@@ -104,7 +104,7 @@ void LedStrip::handle_dma_error()
     }
 }
 
-void LedStrip::service(const LedFrame& frame, LedTiming timing, bool blackout)
+void LedStrip::service(const LedFrame& frame, bool refresh, bool blackout)
 {
     blackout_requested_ |= blackout;
     if (!frames_.sending()) {
@@ -113,8 +113,8 @@ void LedStrip::service(const LedFrame& frame, LedTiming timing, bool blackout)
         }
         const LedFrame black{};
         const auto& next = blackout_requested_ ? black : frame;
-        if (frames_.ready(Board::milliseconds(), next, blackout_requested_)) {
-            start(next, blackout_requested_ ? LedTiming::normal : timing);
+        if ((refresh || blackout_requested_) && frames_.ready(Board::milliseconds(), next, blackout_requested_)) {
+            start(next);
         }
         return;
     }

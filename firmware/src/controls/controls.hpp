@@ -58,8 +58,7 @@ private:
 };
 
 inline constexpr unsigned led_count = 10;
-inline constexpr unsigned vu_refresh_hz = 120;
-inline constexpr unsigned led_refresh_ms = 34;
+inline constexpr unsigned led_refresh_hz = 120;
 
 struct Rgb {
     std::uint8_t red{};
@@ -70,7 +69,14 @@ struct Rgb {
 
 using LedFrame = std::array<Rgb, led_count>;
 
-enum class LedTiming { normal, vu };
+class LedRefresh {
+public:
+    bool due(std::uint32_t now);
+
+private:
+    std::optional<std::uint32_t> last_;
+    unsigned phase_{}; // Thousandths of a frame.
+};
 
 // Each LED bit uses two SPI frames. Only PCS1 is routed to the board.
 // The complementary PCS0 frame keeps the overall bit period constant.
@@ -97,7 +103,6 @@ public:
     explicit LedDisplay(std::uint8_t loudest) : loudest_(loudest) {}
     LedFrame update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
                     bool muted, std::uint32_t peak, bool activity = false);
-    LedTiming timing() const { return timing_; }
 
 private:
     enum class Mode { volume, vu };
@@ -106,7 +111,6 @@ private:
 
     const std::uint8_t loudest_;
     Mode mode_{Mode::vu};
-    LedTiming timing_{LedTiming::normal};
     DisplayLink link_{DisplayLink::off};
     bool muted_{};
     bool volume_during_intro_{};
@@ -130,13 +134,13 @@ public:
     bool sending() const { return pending_.has_value(); }
     bool showing_black() const { return shown_ == LedFrame{}; }
     bool ready(std::uint32_t now, const LedFrame& frame, bool blackout = false);
-    void start(std::uint32_t now, const LedFrame& frame, LedTiming timing = LedTiming::normal);
+    void start(std::uint32_t now, const LedFrame& frame);
     bool timed_out(std::uint32_t now) const;
     void finish(std::uint32_t idle_at, bool success);
 
 private:
     std::optional<std::uint32_t> latch_until_;
-    std::optional<std::uint32_t> next_update_;
+    std::optional<std::uint32_t> retry_at_;
     std::optional<LedFrame> pending_;
     std::optional<LedFrame> shown_;
     std::uint32_t deadline_{};

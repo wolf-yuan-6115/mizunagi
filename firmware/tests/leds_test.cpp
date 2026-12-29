@@ -86,36 +86,39 @@ void led_timing_test()
     assert(!frames.ready(0xffffffffu, black, true));
     assert(!frames.ready(0, black, true));
     assert(frames.ready(1, black, true));
-    assert(!frames.ready(1, red));
-    assert(!frames.ready(30, red));
-    assert(!frames.ready(31, white)); // Retire refresh while the content stays the same.
+    assert(frames.ready(1, red));
+    assert(!frames.ready(31, white)); // Unchanged frames do not need another transfer.
     assert(frames.ready(0x8000001fu, red));
-    assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
+    assert(frames.ready(30, red)); // The latch guard stays retired after another wrap.
 }
 
-void led_refresh_mode_test()
+void led_animation_refresh_test()
 {
     LedDisplay display(0);
-    const auto timing = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
-                            bool muted = false, std::uint8_t attenuation = 19) {
-        display.update(now, link, button, attenuation, muted, 0x80000000u);
-        return display.timing();
-    };
-
-    assert(timing(0) == LedTiming::normal); // Boot sweep
-    assert(timing(700) == LedTiming::vu);
-    assert(timing(800, streaming, none, true) == LedTiming::normal);
-    assert(timing(900) == LedTiming::vu);
-    timing(1000, streaming, DisplayButton::volume, false, 17);
-    assert(timing(1200, streaming, none, false, 17) == LedTiming::normal); // Volume overlay
-    assert(timing(2700, streaming, none, false, 17) == LedTiming::vu);
-    assert(timing(2800, streaming, mode) == LedTiming::normal);
-    assert(timing(3800) == LedTiming::normal); // Volume mode
-    assert(timing(3900, streaming, mode) == LedTiming::normal); // VU intro
-    assert(timing(4900) == LedTiming::vu);
-    assert(timing(5000, DisplayLink::idle) == LedTiming::normal);
-    assert(timing(5100) == LedTiming::vu);
-    assert(timing(5200, DisplayLink::off) == LedTiming::normal);
+    LedFrames frames;
+    LedRefresh refresh;
+    constexpr std::uint32_t start = 0xffffff00u;
+    unsigned ticks = 0;
+    for (unsigned ms = 0; ms <= 1000; ++ms) {
+        const auto now = start + ms;
+        const auto button = ms == 500 || ms == 750 ? mode : none;
+        const auto frame = display.update(now, streaming, button, 19, false, 0);
+        const bool due = refresh.due(now);
+        assert(!refresh.due(now)); // Extra foreground passes never advance the animation clock.
+        if (due) {
+            ++ticks;
+            const bool changed = frames.ready(now, frame);
+            // The moving boot sweep should produce a new frame at every opportunity.
+            if (ms < 500) {
+                assert(changed);
+            }
+            if (changed) {
+                frames.start(now, frame);
+                frames.finish(now + 1, true);
+            }
+        }
+        assert(ticks == 1 + ms * 120 / 1000);
+    }
 }
 
 void led_retry_test()
@@ -218,9 +221,10 @@ void vu_response_test()
     StereoPeak peak;
     constexpr std::array loud{StereoFrame{std::numeric_limits<std::int32_t>::min(), 0}};
     constexpr unsigned start = 700;
-    peak.sample_at_hz(start, vu_refresh_hz);
+    LedRefresh refresh;
+    peak.sample(refresh.due(start));
     const auto initial = display.update(start, streaming, none, 19, false, 0);
-    frames.start(start, initial, display.timing());
+    frames.start(start, initial);
     frames.finish(start + 1, true);
     unsigned sent = 0;
     for (unsigned ms = 1; ms <= 1000; ++ms) {
@@ -228,12 +232,13 @@ void vu_response_test()
         if (((ms - 1) * 120 / 1000) % 2 == 0) {
             peak.add(std::as_bytes(std::span{loud}));
         }
-        const auto level = peak.sample_at_hz(now, vu_refresh_hz);
+        const bool due = refresh.due(now);
+        const auto level = peak.sample(due);
         const auto frame = display.update(now, streaming, none, 19, false, level);
         const auto expected = ms * 120 / 1000;
         assert(frame == (expected % 2 ? aurora : LedFrame{}));
-        if (frames.ready(now, frame)) {
-            frames.start(now, frame, display.timing());
+        if (due && frames.ready(now, frame)) {
+            frames.start(now, frame);
             frames.finish(now + 1, true);
             ++sent;
         }
@@ -509,7 +514,7 @@ void test_leds()
 {
     led_waveform_test();
     led_timing_test();
-    led_refresh_mode_test();
+    led_animation_refresh_test();
     led_retry_test();
     default_display_test();
     volume_display_test();
