@@ -394,7 +394,9 @@ void LedFrames::start(std::uint32_t now, const LedFrame& frame, LedTiming timing
 {
     pending_ = frame;
     deadline_ = now + 3;
-    next_update_ = now + (timing == LedTiming::vu ? vu_sample_ms : led_refresh_ms);
+    // StereoPeak controls the cadence. Allow the shortest window here so
+    // a skipped (unchanged) frame cannot put the two clocks out of phase.
+    next_update_ = now + (timing == LedTiming::vu ? 1000 / vu_refresh_hz : led_refresh_ms);
 }
 
 bool LedFrames::timed_out(std::uint32_t now) const

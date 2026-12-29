@@ -19,12 +19,15 @@
 
 #include "suites.hpp"
 
+#include "audio/audio.hpp"
 #include "controls/controls.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <utility>
 
 namespace mizunagi::tests {
@@ -212,19 +215,31 @@ void vu_response_test()
     LedDisplay display(0);
     LedFrames frames;
     display.update(0, streaming, none, 19, false, 0);
-    // Every peak window can change the whole strip, even on consecutive rises and falls.
-    for (unsigned i = 0; i < 6; ++i) {
-        const unsigned now = 700 + i * 17;
-        const bool loud = i % 2 == 0;
-        const auto frame = display.update(now, streaming, none, 19, false, loud ? 0x80000000u : 0);
-        assert(frame == (loud ? aurora : LedFrame{}));
-        if (i != 0) {
-            assert(!frames.ready(now - 1, frame));
+    StereoPeak peak;
+    constexpr std::array loud{StereoFrame{std::numeric_limits<std::int32_t>::min(), 0}};
+    constexpr unsigned start = 700;
+    peak.sample_at_hz(start, vu_refresh_hz);
+    const auto initial = display.update(start, streaming, none, 19, false, 0);
+    frames.start(start, initial, display.timing());
+    frames.finish(start + 1, true);
+    unsigned sent = 0;
+    for (unsigned ms = 1; ms <= 1000; ++ms) {
+        const unsigned now = start + ms;
+        if (((ms - 1) * 120 / 1000) % 2 == 0) {
+            peak.add(std::as_bytes(std::span{loud}));
         }
-        assert(frames.ready(now, frame));
-        frames.start(now, frame, display.timing());
-        frames.finish(now + 1, true);
+        const auto level = peak.sample_at_hz(now, vu_refresh_hz);
+        const auto frame = display.update(now, streaming, none, 19, false, level);
+        const auto expected = ms * 120 / 1000;
+        assert(frame == (expected % 2 ? aurora : LedFrame{}));
+        if (frames.ready(now, frame)) {
+            frames.start(now, frame, display.timing());
+            frames.finish(now + 1, true);
+            ++sent;
+        }
+        assert(sent == expected);
     }
+    assert(sent == 120);
 }
 
 void vu_display_test()

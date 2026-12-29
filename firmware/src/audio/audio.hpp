@@ -109,13 +109,14 @@ class StereoPeak {
 public:
     // The caller supplies complete stereo frames and serializes producer and consumer access.
     void add(std::span<const std::byte> packet);
-    std::uint32_t sample(std::uint32_t now, unsigned interval_ms);
+    std::uint32_t sample_at_hz(std::uint32_t now, unsigned hz);
     void reset() { *this = {}; }
 
 private:
     std::uint32_t pending_{};
     std::uint32_t displayed_{};
     std::uint32_t sampled_at_{};
+    std::uint16_t phase_{}; // Thousandths of a peak window.
     bool sampled_{};
 };
 

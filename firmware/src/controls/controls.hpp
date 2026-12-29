@@ -58,8 +58,8 @@ private:
 };
 
 inline constexpr unsigned led_count = 10;
-inline constexpr unsigned vu_sample_ms = 17;
-inline constexpr unsigned led_refresh_ms = 2 * vu_sample_ms;
+inline constexpr unsigned vu_refresh_hz = 120;
+inline constexpr unsigned led_refresh_ms = 34;
 
 struct Rgb {
     std::uint8_t red{};

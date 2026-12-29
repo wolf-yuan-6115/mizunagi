@@ -219,26 +219,34 @@ void volume_test()
 void stereo_peak_test()
 {
     StereoPeak peak;
-    assert(peak.sample(0xfffffff0, vu_sample_ms) == 0);
+    assert(peak.sample_at_hz(0xfffffff8, vu_refresh_hz) == 0);
     constexpr std::array left{StereoFrame{-400, 0}};
     constexpr std::array right{StereoFrame{0, 600}};
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample(0, vu_sample_ms) == 0);
-    assert(peak.sample(1, vu_sample_ms) == 400);
+    assert(peak.sample_at_hz(0, vu_refresh_hz) == 0);
+    assert(peak.sample_at_hz(1, vu_refresh_hz) == 400);
     peak.add(std::as_bytes(std::span{right}));
     peak.add(std::as_bytes(std::span{left}));
-    assert(peak.sample(18, vu_sample_ms) == 600);
+    assert(peak.sample_at_hz(9, vu_refresh_hz) == 600);
     constexpr std::array opposite{StereoFrame{12345, -12345}};
     peak.add(std::as_bytes(std::span{opposite}));
-    assert(peak.sample(35, vu_sample_ms) == 12345);
+    assert(peak.sample_at_hz(17, vu_refresh_hz) == 12345);
     constexpr std::array full{StereoFrame{std::numeric_limits<std::int32_t>::max(),
                                           std::numeric_limits<std::int32_t>::min()}};
     peak.add(std::as_bytes(std::span{full}));
-    assert(peak.sample(52, vu_sample_ms) == 0x80000000u);
-    assert(peak.sample(69, vu_sample_ms) == 0);
+    assert(peak.sample_at_hz(26, vu_refresh_hz) == 0x80000000u);
+    assert(peak.sample_at_hz(34, vu_refresh_hz) == 0);
     peak.add(std::as_bytes(std::span{full}));
     peak.reset();
-    assert(peak.sample(70, vu_sample_ms) == 0);
+    assert(peak.sample_at_hz(35, vu_refresh_hz) == 0);
+    peak.add(std::as_bytes(std::span{right}));
+    assert(peak.sample_at_hz(83, vu_refresh_hz) == 600); // One peak after a delayed poll.
+    assert(peak.sample_at_hz(83, vu_refresh_hz) == 600);
+    assert(peak.sample_at_hz(85, vu_refresh_hz) == 0);
+    peak.add(std::as_bytes(std::span{left}));
+    assert(peak.sample_at_hz(5000, vu_refresh_hz) == 400);
+    assert(peak.sample_at_hz(5008, vu_refresh_hz) == 400);
+    assert(peak.sample_at_hz(5009, vu_refresh_hz) == 0);
 }
 
 } // namespace
