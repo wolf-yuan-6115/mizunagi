@@ -26,6 +26,7 @@ import { Case } from './Case'
 import { FOV, Framing, type View } from './Framing'
 import { Key, Keys } from './Key'
 import { KEYS } from './keys'
+import { Callouts } from './Parts'
 import { Spectrum } from './Spectrum'
 
 const DESK = -4.4
@@ -55,6 +56,7 @@ export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onS
       camera={{ fov: FOV, near: 20, far: 3000 }}
     >
       <Framing view={view} />
+      {view === 'status' && <Callouts />}
       <directionalLight
         position={[-110, 190, -90]}
         intensity={2.7}
@@ -81,7 +83,7 @@ export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onS
         <shadowMaterial opacity={0.5} />
       </mesh>
       <Suspense fallback={null}>
-        <Case mizunagi={mizunagi} />
+        <Case mizunagi={mizunagi} open={view === 'status'} />
         <Cable kind="usb" connected={open} />
         <Cable kind="jack" connected={open && (playback?.plugged ?? false)} />
       </Suspense>

@@ -22,6 +22,7 @@ import type { Mizunagi } from './device/device'
 import type { Playback } from './device/protocol'
 import type { View } from './scene/Framing'
 import { KEYS } from './scene/keys'
+import { Outlines } from './scene/Parts'
 import { Scene } from './scene/Scene'
 import { formatDb, formatRate } from './ui/format'
 import { Panel } from './ui/Panel'
@@ -100,6 +101,7 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
           onSelect={setSelected}
           saves={saves}
         />
+        <Outlines />
       </div>
       {open && playback && <Readout playback={playback} />}
       {open && (

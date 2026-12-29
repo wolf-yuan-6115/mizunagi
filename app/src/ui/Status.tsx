@@ -20,6 +20,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import type { Diagnostics, Mizunagi, Snapshot } from '../device/device'
 import type { Counters } from '../device/protocol'
+import { calloutId, type Part, PARTS } from '../scene/Parts'
 import { formatCount, formatDuration } from './format'
 
 export function Status({ active, mizunagi, snapshot }: {
@@ -55,9 +56,10 @@ function Values({ diagnostics, build }: { diagnostics: Diagnostics; build: strin
   )
 
   return (
-    <div className="scroll status-values">
-      <Group title="Playback">
-        <Row label="DAC">{dac}</Row>
+    <>
+      <Group part="leds">{count('Errors', 'ledErrors')}</Group>
+      <Group part="dac">
+        <Row label="Model">{dac}</Row>
         <Row label="Measured rate">{measuredRate && `${(measuredRate / 1000).toFixed(3)} kHz`}</Row>
         <Row label="Buffer">
           <meter aria-label="Buffer" max={timing.capacity} value={timing.queued} />
@@ -67,30 +69,30 @@ function Values({ diagnostics, build }: { diagnostics: Diagnostics; build: strin
         {count('Overruns', 'overruns')}
         {count('Faults', 'faults')}
       </Group>
-      <Group title="USB">
+      <Group part="usb">
         {count('Bad packets', 'badPackets')}
         {count('Transfer errors', 'transferErrors')}
         {count('Power dips', 'powerDips')}
         {count('Power losses', 'powerLosses')}
         {count('Resets', 'resets')}
       </Group>
-      <Group title="Board">
-        <Row label="MCU temperature">{temperature !== null && `${temperature.toFixed(1).replace('-', '\u2212')} °C`}</Row>
+      <Group part="mcu">
+        <Row label="Temperature">{temperature !== null && `${temperature.toFixed(1).replace('-', '\u2212')} °C`}</Row>
         <Row label="Uptime">{formatDuration(uptime)}</Row>
         <Row label="Longest refill">{formatCount(timing.refill)} cycles</Row>
         <Row label="Longest rearm">{formatCount(timing.rearm)} cycles</Row>
         <Row label="Free stack">{formatCount(timing.stack)} bytes</Row>
-        {count('LED errors', 'ledErrors')}
         <Row label="Firmware">{build}</Row>
       </Group>
-    </div>
+    </>
   )
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+/** The values of one part. A line in the scene joins the title to the part on the board. */
+function Group({ part, children }: { part: Part; children: ReactNode }) {
   return (
-    <section>
-      <h2>{title}</h2>
+    <section className={part}>
+      <h2 id={calloutId(part)}>{PARTS[part].label}</h2>
       <dl>{children}</dl>
     </section>
   )

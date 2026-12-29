@@ -36,7 +36,7 @@ The device has ten filters, and each one is a puck. The panel has the same contr
 
 ## Check the status
 
-The Status tile shows the audio buffer, the sample rate that the DAC measures, error counts, the MCU temperature and more. Counts start at power-on. A number such as `+3` is the increase since you opened the view.
+The Status tile opens the case and shows values next to the parts of the board that they come from: the audio buffer, the sample rate that the DAC measures, error counts, the MCU temperature and more. Counts start at power-on. A number such as `+3` is the increase since you opened the view.
 
 ## Run it
 

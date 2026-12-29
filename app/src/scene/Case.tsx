@@ -19,22 +19,27 @@
 
 import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { useMemo } from 'react'
-import { type Mesh, type MeshStandardMaterial, ShaderMaterial, Vector3 } from 'three'
+import { Suspense, useMemo, useRef } from 'react'
+import { type Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial, ShaderMaterial, Vector3 } from 'three'
 import type { Mizunagi } from '../device/device'
 import { LedBar, reportedBar } from '../device/leds'
 import { decibels, LEDS } from '../device/protocol'
+import BOARD from './board.glb?url'
 import MODEL from './mizunagi.glb?url'
+import { approach } from './motion'
 
 useGLTF.preload(MODEL, false)
 
 // LED row and lid from case/builder/build_case.py, in mm.
-const LED_X = -24.164
-const LED_PITCH = 4.196
+export const LED_X = -24.164
+export const LED_PITCH = 4.196
 const LED_MIDDLE = LED_X + ((LEDS - 1) / 2) * LED_PITCH
-const LED_Z = -22.075
+export const LED_Z = -22.075
 const LID = 9.95 // Top of the lid between the ripples, which rise 1 mm
 const DESK = -4.4
+
+/** How far the lid has faded, from 0 to 1. */
+const clear = { value: 0 }
 
 const leds = { value: Array.from({ length: LEDS }, () => new Vector3()) }
 
@@ -68,18 +73,23 @@ const light = /* glsl */ `
   }
 `
 
-/** Lights the resin from inside: the strip above the light guide, and the ripples around it. */
-function lightResin(material: MeshStandardMaterial) {
+/** Adds LED light to a material. The code runs where the shader collects emitted light, and `alpha` just before it writes the color. */
+function addLight(material: MeshStandardMaterial, emit: string, alpha = '') {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.leds = leds
+    Object.assign(shader.uniforms, { leds, clear })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCase;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvCase = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vCase;\n${light}`)
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
+      .replace('#include <common>', `#include <common>\nvarying vec3 vCase;\nuniform float clear;\n${light}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${emit}`)
+      .replace('#include <opaque_fragment>', `${alpha}\n#include <opaque_fragment>`)
+  }
+  material.customProgramCacheKey = () => emit + alpha
+}
+
+/** Lights the resin from inside: the strip above the light guide, and the ripples around it. */
+const RESIN = /* glsl */ `
         float across = abs(vCase.z - ${LED_Z.toFixed(3)});
         float below = max(0.0, ${LID.toFixed(2)} - vCase.y);
         // The flat skin around the strip is bright. Beyond it, crests catch more of the light than valleys.
@@ -96,10 +106,27 @@ function lightResin(material: MeshStandardMaterial) {
         vec3 lit = mix(glow, bar / max(level, 0.001) * power, smoothstep(0.1, 0.65, shape));
         // Bright light from inside outshines the room light on the surface.
         diffuseColor.rgb *= 1.0 - 0.9 * min(1.0, length(lit) / power) * smoothstep(0.0, 0.5, power);
-        totalEmissiveRadiance += lit;`,
-      )
-  }
-}
+        totalEmissiveRadiance += lit;
+`
+
+/** The faded lid keeps its edges and the LED bar. */
+const GLASS = /* glsl */ `
+  float edge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+  diffuseColor.a = mix(1.0, min(1.0, 0.07 + 0.5 * edge * edge + 0.7 * shape * power), clear);
+`
+
+/** The LEDs also shine on everything under the lid. */
+const INSIDE = /* glsl */ `
+  totalEmissiveRadiance += diffuseColor.rgb * spread(vCase.x, abs(vCase.z - ${LED_Z.toFixed(3)})).rgb;
+`
+
+/** The export has no copper. Where the solder mask is open, the top of the board is tinned. */
+const TIN = /* glsl */ `
+  if (abs(vCase.y - 1.51) < 0.015) diffuseColor.rgb = vec3(0.6, 0.6, 0.57);
+`
+
+/** Draws only depth, so that the faded lid shows its nearest surface and not the ones behind it. */
+const depthOnly = new MeshBasicMaterial({ colorWrite: false, transparent: true })
 
 /** The light that leaves the rear wall and falls on the desk. */
 const spill = new ShaderMaterial({
@@ -126,23 +153,69 @@ const spill = new ShaderMaterial({
   `,
 })
 
-export function Case({ mizunagi }: { mizunagi: Mizunagi }) {
-  const { scene } = useGLTF(MODEL, false)
-  const bar = useMemo(() => new LedBar(), [])
-
+/** The detailed board, a KiCad export in meters. It replaces the plain one while the lid is clear. */
+function Board() {
+  const { scene } = useGLTF(BOARD, false)
   useMemo(() => {
     scene.traverse((object) => {
-      if (!('isMesh' in object)) return
-      const mesh = object as Mesh
+      if (!(object instanceof Mesh)) return
+      object.castShadow = object.receiveShadow = true
+      // KiCad leaves out how shiny most parts are, and makes the solder mask transparent.
+      const material = object.material as MeshStandardMaterial
+      material.metalness = 0
+      material.roughness = 0.55
+      material.transparent = false
+      material.depthWrite = true
+      addLight(material, TIN + INSIDE)
+    })
+  }, [scene])
+  return <primitive object={scene} scale={1000} />
+}
+
+export function Case({ mizunagi, open }: {
+  mizunagi: Mizunagi
+  /** Fades the lid to show the board. */
+  open: boolean
+}) {
+  const { scene } = useGLTF(MODEL, false)
+  const board = useRef<Group>(null)
+  const bar = useMemo(() => new LedBar(), [])
+
+  const { lid, depth, plain } = useMemo(() => {
+    const meshes: Record<string, Mesh> = {}
+    scene.traverse((object) => {
+      if (!(object instanceof Mesh)) return
+      const mesh = object
+      meshes[mesh.name] = mesh
       mesh.castShadow = mesh.receiveShadow = true
       const material = mesh.material as MeshStandardMaterial
       material.metalness = 0
       material.roughness = 0.62
-      if (mesh.name.startsWith('Case')) lightResin(material)
+      if (mesh.name === 'Case_Top') addLight(material, RESIN, GLASS)
+      if (mesh.name === 'Case_Bottom') addLight(material, INSIDE)
     })
+    const lid = meshes.Case_Top
+    const depth = new Mesh(lid.geometry, depthOnly)
+    depth.renderOrder = 1
+    lid.renderOrder = 2
+    lid.add(depth)
+    return { lid, depth, plain: meshes.PCB_Reference }
   }, [scene])
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const next = approach(clear.value, Number(open), 5, delta)
+    clear.value = Math.abs(next - Number(open)) < 0.002 ? Number(open) : next
+    const faded = clear.value > 0
+    const material = lid.material as MeshStandardMaterial
+    if (material.transparent !== faded) {
+      material.transparent = faded
+      material.needsUpdate = true
+    }
+    lid.castShadow = clear.value < 0.5
+    depth.visible = faded
+    if (board.current) board.current.visible = faded
+    plain.visible = !(faded && board.current?.children.length)
+
     // The LEDs dim with PWM, so their channels are linear light and need no color conversion.
     const { leds: frame, peak } = mizunagi.live
     const colors = frame ? reportedBar(frame) : bar.update(performance.now(), mizunagi.snapshot().playback, decibels(peak))
@@ -152,6 +225,11 @@ export function Case({ mizunagi }: { mizunagi: Mizunagi }) {
   return (
     <>
       <primitive object={scene} />
+      <group ref={board} visible={false}>
+        <Suspense>
+          <Board />
+        </Suspense>
+      </group>
       <mesh material={spill} rotation-x={-Math.PI / 2} position={[LED_MIDDLE, DESK + 0.05, LED_Z]}>
         <planeGeometry args={[110, 80]} />
       </mesh>

@@ -34,6 +34,8 @@ for part in assembly.children:
     if part.name == "Light_Guide":  # Hidden behind the lid. The app lights the lid itself.
         continue
     # The optimizer merges every part that shares a color into one mesh.
-    kind = part.name.split("_")[0]
-    model.add(part.obj, name=part.name, loc=part.loc, color=cq.Color(*COLORS[kind]))
+    red, green, blue = COLORS[part.name.split("_")[0]]
+    if part.name == "Case_Top":  # The app fades the lid, so a tiny difference keeps it a mesh of its own.
+        blue += 0.001
+    model.add(part.obj, name=part.name, loc=part.loc, color=cq.Color(red, green, blue))
 model.export(sys.argv[1], tolerance=0.03, angularTolerance=0.25)

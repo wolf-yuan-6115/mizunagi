@@ -36,6 +36,7 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 | `pnpm dev` | Start the development server. Add `?fake` to the address for a simulated board. |
 | `pnpm check` | Run the linter, tests, type checker and production build. Run it before each commit. |
 | `pnpm model` | Rebuild `src/scene/mizunagi.glb` from `case/Mizunagi_Case_Assembly.step`. Needs `uv`. Run it after the case changes. |
+| `pnpm model:board <export.glb>` | Rebuild `src/scene/board.glb` from a KiCad GLB export of `board/mizunagi.kicad_pcb` with silkscreen and solder mask, but without copper. Use the absolute path of the export. Run it after the board changes, and check the rectangles in `src/scene/Parts.tsx`. |
 
 ## Layout
 
@@ -50,6 +51,7 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 | `src/device/fake.ts` | Simulated board for the tests and `?fake`. |
 | `src/scene/` | The 3D scene. Units are mm and match the case. CAD X, Y, Z map to scene X, −Z, Y. |
 | `src/scene/Pucks.tsx`, `water.ts` | The EQ pucks and their tray, and the ripples on the curve. |
+| `src/scene/Parts.tsx` | Places the outlines and lines that join the status values to their parts on the board. |
 | `src/scene/keys.ts` | The tiles in front of the case. Each one opens a view. |
 | `src/ui/` | The EQ and status panels. |
 
@@ -83,6 +85,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Keep EQ curves, scales, pucks and controls in the EQ view, which looks straight down so the graph is flat.
 - Let the scene show state. The USB cable appears when the device is connected, and the headphone plug when the jack reports one. Do not add text that explains the interface.
 - Show only values read from the device.
+- The status view fades the lid and shows the real board. Each value belongs to the part that it describes, with a line from its title to that part. Narrow screens name the parts on the board and list the values below it.
 - The status view shows values and has no controls. A count that rises while it is open shows the increase in the warning color.
 - Prefer native elements such as `<dialog>`, `popover` and range inputs over new dependencies.
 - Give every puck and tile in the scene an equivalent control in the panel, so that the keyboard reaches it.

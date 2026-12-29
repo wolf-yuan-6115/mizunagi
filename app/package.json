@@ -12,7 +12,8 @@
     "test": "vitest run",
     "lint": "oxlint --deny-warnings",
     "check": "pnpm lint && pnpm test && pnpm build",
-    "model": "uv run --project ../case/builder python scripts/build_model.py model.tmp.glb && gltf-transform optimize model.tmp.glb src/scene/mizunagi.glb --compress meshopt --simplify-error 0.0002 --texture-compress false --join true --flatten false --palette false && rm model.tmp.glb"
+    "model": "uv run --project ../case/builder python scripts/build_model.py model.tmp.glb && gltf-transform optimize model.tmp.glb src/scene/mizunagi.glb --compress meshopt --simplify-error 0.0002 --texture-compress false --join true --flatten false --palette false && rm model.tmp.glb",
+    "model:board": "f() { gltf-transform optimize \"$1\" src/scene/board.glb --compress meshopt --simplify-error 0.0002 --texture-compress false --palette false --instance false; }; f"
   },
   "dependencies": {
     "@fontsource/space-mono": "^6.0.1",

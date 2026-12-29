@@ -159,6 +159,29 @@ h1 {
   inset: 0;
 }
 
+/* In the status view, the cables fade out before they reach the values. */
+@property --sides {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #000;
+}
+
+.stage canvas {
+  --values: calc(var(--pad) + clamp(220px, 18.5vw, 272px));
+
+  mask-image: linear-gradient(
+    90deg,
+    var(--sides) calc(var(--values) - 24px),
+    #000 calc(var(--values) + 16px) calc(100% - var(--values) - 16px),
+    var(--sides) calc(100% - var(--values) + 24px)
+  );
+  transition: --sides 0.3s;
+}
+
+.status .stage canvas {
+  --sides: transparent;
+}
+
 .connect {
   position: absolute;
   inset-inline: var(--pad);
@@ -198,6 +221,10 @@ h1 {
   top: var(--pad);
   left: calc((100% - var(--panel)) / 2);
   max-width: 44ch;
+}
+
+.status .notice {
+  left: 50%;
 }
 
 .readout {
@@ -649,28 +676,44 @@ h1 {
   justify-self: end;
 }
 
-/* The cables run behind the values and fade out before them. */
-.status .readout {
-  inset: auto var(--panel) 0 0;
-  padding: 72px var(--pad) var(--pad);
-  background: linear-gradient(transparent, var(--desk) 64px);
-}
-
+/* Values only, so nothing here looks like a control. Each group stands on the side of its part. */
 .status-panel {
-  background: linear-gradient(90deg, transparent, var(--desk) 48px);
-  box-sizing: content-box;
-  padding-left: 72px;
-}
-
-/* Values only, so nothing here looks like a control. */
-.status-values {
+  inset: 84px var(--pad) 116px;
   display: grid;
-  align-content: start;
-  gap: 24px;
+  grid-template: 'leds usb' auto 'dac mcu' 1fr;
+  grid-template-columns: repeat(2, clamp(220px, 18.5vw, 272px));
+  justify-content: space-between;
+  gap: 32px;
+  width: auto;
+  padding: 0;
+  font-size: clamp(12px, 0.98vw, 14px);
+  pointer-events: none;
+
+  .leds {
+    grid-area: leds;
+  }
+
+  .usb {
+    grid-area: usb;
+  }
+
+  .dac {
+    grid-area: dac;
+  }
+
+  .mcu {
+    grid-area: mcu;
+  }
+
+  :is(.dac, .mcu) {
+    align-self: end;
+  }
 
   h2 {
-    margin-bottom: 4px;
-    font-size: 14px;
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--muted);
+    font-size: inherit;
   }
 
   dl > div {
@@ -717,6 +760,42 @@ h1 {
       border-radius: 3px;
       background: var(--shell);
     }
+  }
+}
+
+/* Joins the values to the parts on the board. */
+.outlines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s;
+
+  .status & {
+    opacity: 1;
+    transition: opacity 0.3s 0.4s;
+  }
+
+  polygon,
+  polyline {
+    fill: none;
+    stroke: var(--shell);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+
+  polyline {
+    stroke: var(--muted);
+    stroke-width: 1;
+  }
+
+  text {
+    display: none;
+    fill: var(--shell);
+    font-size: 12px;
+    text-anchor: middle;
   }
 }
 
@@ -876,10 +955,39 @@ dialog {
     overflow: visible;
   }
 
-  .status .readout,
   .status-panel {
-    box-sizing: border-box;
-    background: none;
+    display: flex;
+    align-items: stretch;
+    gap: 24px;
+    font-size: inherit;
+
+    /* What plays comes first. */
+    .leds {
+      order: 1;
+    }
+
+    :is(.dac, .mcu) {
+      align-self: auto;
+    }
+
+    h2 {
+      border: 0;
+      margin: 0;
+    }
+  }
+
+  .stage canvas {
+    mask-image: none;
+  }
+
+  .outlines {
+    polyline {
+      display: none;
+    }
+
+    text {
+      display: block;
+    }
   }
 
   .profiles,
