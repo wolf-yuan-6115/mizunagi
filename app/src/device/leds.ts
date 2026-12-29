@@ -17,10 +17,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { Playback } from './protocol'
+import { LEDS, type Playback } from './protocol'
 
 // Mirrors firmware/src/controls/controls.cpp. Channels run from 0 to 1.
-export const LEDS = 10
+/** Brightest channel value that the firmware sends to an LED. */
+export const FULL = 51
 export type Rgb = readonly [number, number, number]
 
 const GREEN: Rgb = [0, 1, 0]
@@ -60,9 +61,13 @@ export function blink(elapsed: number) {
   return Math.max(0, Math.min(1, phase / 200, (800 - phase) / 200))
 }
 
+/** Colors of an LED frame from the device. */
+export const reportedBar = (frame: Uint8Array): Rgb[] =>
+  Array.from({ length: LEDS }, (_, led) => [0, 1, 2].map((i) => frame[led * 3 + i] / FULL) as unknown as Rgb)
+
 /**
- * The LED bar in VU mode. The protocol does not report the LED mode, so the
- * app always shows the meter, plus the states that apply to both modes.
+ * Estimates the LED bar for firmware that does not report it. The LED mode is
+ * unknown, so this shows the VU meter and the states that apply to both modes.
  */
 export class LedBar {
   #attenuation: number | null = null

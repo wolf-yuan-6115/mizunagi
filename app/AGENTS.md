@@ -45,7 +45,8 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 | `src/device/device.ts` | The `Mizunagi` class. Owns the connection, request queue, polling, meter session and EQ edits. |
 | `src/device/bands.ts` | Rules for free bands, the start frequency of a new band and the zero gain detent. |
 | `src/device/apo.ts` | Reads and writes Equalizer APO filter text. Follows the Equalizer APO source, including corner frequencies of `LS` and `HS`. Shelves convert between Q and the slope that the device takes. |
-| `src/device/eq.ts`, `leds.ts` | Ports of the firmware's filter response and LED display. |
+| `src/device/eq.ts` | Port of the firmware's filter response. |
+| `src/device/leds.ts` | Reads the LED frame from the VU report. Estimates it for older firmware that does not send one. |
 | `src/device/fake.ts` | Simulated board for the tests and `?fake`. |
 | `src/scene/` | The 3D scene. Units are mm and match the case. CAD X, Y, Z map to scene X, −Z, Y. |
 | `src/scene/Pucks.tsx`, `water.ts` | The EQ pucks and their tray, and the ripples on the curve. |
@@ -61,6 +62,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - A repeated request with the same ID and content returns the cached reply and does not run again. The app polls pending replies this way. Use a new ID for each new action.
 - Each EQ write carries the settings version and returns the new one. On `STALE`, read the version again. On `BUSY`, wait for the filter fade to finish and retry.
 - Meters need a ping every 500 ms and stop after 1,500 ms without one. Subscribe again after `EXPIRED`. Release them while the page is hidden.
+- The VU report carries the LED frame in every LED state, also while its levels are invalid. Flag bit 3 marks it. Draw it as it is, and do not add LED effects to the app.
 - Both parts of a spectrum frame must match in source, owner, sequence and timestamp. Never draw half a frame.
 - Diagnostic page 0 ends with the USB bit depth, which is 0 while no stream is open. Older firmware leaves it out and only takes 32-bit samples.
 - Read diagnostic pages 1 to 5 only while the status view is open. A failed DAC read stops playback in the firmware, so do not poll pages 4 and 5. Read them until they answer once per playback session.
@@ -77,7 +79,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Each of the ten filters is a puck. Free pucks wait in the tray. A puck on the graph shapes the sound, and a puck on its dark side is a band that is off. Use the same light puck, dark side and groove in the panel.
 - Keep controls thin and flat. A light tile in a dark groove is the chosen one.
 - Motion comes from the water: a ring when a puck lands and a larger one when a save succeeds. Do not delay input for it, and let the curve settle on the real response within a second.
-- The lid light in `src/scene/Case.tsx` is matched to a photo of the device. The LEDs blend into one strip, and the light fades through the resin and shows on the crests of the ripples. LED values are linear light. Do not copy the white core that cameras show, as that is overexposure.
+- The lid light in `src/scene/Case.tsx` is matched to a photo of the device. The LEDs blend into one strip, and the light fades through the resin and shows on the crests of the ripples. LED values are linear light, and a dimmed bar keeps its shape and gets darker. Do not copy the white core that cameras show, as that is overexposure.
 - Keep EQ curves, pucks and controls in the EQ view, which looks straight down so the graph is flat.
 - Let the scene show state. The USB cable appears when the device is connected, and the headphone plug when the jack reports one. Do not add text that explains the interface.
 - Show only values read from the device.
@@ -90,7 +92,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 ## Hardware checks pending
 
 - Connect from Chrome and Edge on Linux, macOS and Windows. Confirm the device chooser, automatic reconnection and unplugging.
-- Compare the LED bar in the app with the device in VU mode during playback, on volume changes, while muted and with the sink closed.
+- Compare the LED bar in the app with the device in both LED modes during playback, on volume and mode changes, while muted, with the sink closed and after it dims.
 - Confirm that dragging a band during playback has no audible dropouts and that the device settles on the last value.
 - Save a profile and a power-on profile, power-cycle the device and confirm both.
 - Play 16, 24 and 32-bit streams at the same sample rate and confirm that the bit depth in the app follows. Check that it shows 32-bit on firmware without the field.

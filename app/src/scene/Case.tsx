@@ -22,8 +22,8 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo } from 'react'
 import { type Mesh, type MeshStandardMaterial, ShaderMaterial, Vector3 } from 'three'
 import type { Mizunagi } from '../device/device'
-import { LedBar, LEDS } from '../device/leds'
-import { decibels } from '../device/protocol'
+import { LedBar, reportedBar } from '../device/leds'
+import { decibels, LEDS } from '../device/protocol'
 import MODEL from './mizunagi.glb?url'
 
 useGLTF.preload(MODEL, false)
@@ -42,14 +42,18 @@ const leds = { value: Array.from({ length: LEDS }, () => new Vector3()) }
 const light = /* glsl */ `
   uniform vec3 leds[${LEDS}];
 
-  /** Light that spreads through the resin to a point away mm from the LED row. */
-  vec3 spread(float x, float away) {
+  /** Light that spreads through the resin to a point away mm from the LED row. w is how bright the nearest lit LEDs are. */
+  vec4 spread(float x, float away) {
     vec3 sum = vec3(0.0);
+    vec2 power = vec2(0.0);
     for (int i = 0; i < ${LEDS}; i++) {
       float along = x - ${LED_X.toFixed(3)} - float(i) * ${LED_PITCH.toFixed(3)};
-      sum += leds[i] * exp(-length(vec3(along, away, 4.0)) / 6.5);
+      float share = exp(-length(vec3(along, away, 4.0)) / 6.5);
+      float on = max(leds[i].r, max(leds[i].g, leds[i].b));
+      sum += leds[i] * share;
+      power += vec2(on, 1.0) * on * share;
     }
-    return sum;
+    return vec4(sum, power.x / max(power.y, 1e-9));
   }
 
   /** The light guide blends its LEDs into one strip and carries them outward, up to the first ripple at both ends. */
@@ -80,16 +84,18 @@ function lightResin(material: MeshStandardMaterial) {
         float below = max(0.0, ${LID.toFixed(2)} - vCase.y);
         // The flat skin around the strip is bright. Beyond it, crests catch more of the light than valleys.
         float crest = smoothstep(0.0, 0.9, vCase.y - ${LID.toFixed(2)});
-        vec3 glow = spread(vCase.x, length(vec2(across, below))) * mix(mix(0.95, 0.42, smoothstep(3.0, 6.5, across)), 1.0, crest);
+        vec4 light = spread(vCase.x, length(vec2(across, below)));
+        float power = max(light.w, 0.001);
+        vec3 glow = light.rgb * mix(mix(0.95, 0.42, smoothstep(3.0, 6.5, across)), 1.0, crest);
         // One channel must not clip before the others, or the color shifts.
-        glow /= max(1.0, length(glow));
+        glow /= max(1.0, length(glow) / power);
         // The strip covers the glow as far as its LEDs are on, which keeps its brightness even where colors meet.
         vec3 bar = strip(vCase.x);
         float level = length(bar);
-        float shape = level * (1.0 - smoothstep(0.6, 4.2, across)) * step(below, 0.5);
-        vec3 lit = mix(glow, bar / max(level, 0.001), smoothstep(0.1, 0.65, shape));
+        float shape = level / power * (1.0 - smoothstep(0.6, 4.2, across)) * step(below, 0.5);
+        vec3 lit = mix(glow, bar / max(level, 0.001) * power, smoothstep(0.1, 0.65, shape));
         // Bright light from inside outshines the room light on the surface.
-        diffuseColor.rgb *= 1.0 - 0.9 * min(1.0, length(lit));
+        diffuseColor.rgb *= 1.0 - 0.9 * min(1.0, length(lit) / power) * smoothstep(0.0, 0.5, power);
         totalEmissiveRadiance += lit;`,
       )
   }
@@ -112,7 +118,7 @@ const spill = new ShaderMaterial({
     ${light}
     void main() {
       // The page shows through the canvas, so the light covers it instead of adding to it.
-      vec3 color = spread(vCase.x, abs(vCase.z - ${LED_Z.toFixed(3)}));
+      vec3 color = spread(vCase.x, abs(vCase.z - ${LED_Z.toFixed(3)})).rgb;
       float level = length(color);
       gl_FragColor = vec4(color / max(level, 0.001), min(0.5, level * 0.3));
       #include <colorspace_fragment>
@@ -138,7 +144,8 @@ export function Case({ mizunagi }: { mizunagi: Mizunagi }) {
 
   useFrame(() => {
     // The LEDs dim with PWM, so their channels are linear light and need no color conversion.
-    const colors = bar.update(performance.now(), mizunagi.snapshot().playback, decibels(mizunagi.live.peak))
+    const { leds: frame, peak } = mizunagi.live
+    const colors = frame ? reportedBar(frame) : bar.update(performance.now(), mizunagi.snapshot().playback, decibels(peak))
     colors.forEach((color, i) => leds.value[i].set(...color))
   })
 

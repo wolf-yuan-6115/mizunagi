@@ -24,6 +24,10 @@ export const FILTER = { vendorId: 0x1209, productId: 0x51ea, usagePage: 0xff31, 
 export const FEATURE = 0x10
 export const VU = 2
 export const SPECTRUM = 3
+/** VU report flag for an LED frame, which starts at this payload offset as R, G and B per LED. */
+export const LED_FRAME = 8
+export const LED_OFFSET = 8
+export const LEDS = 10
 export const REVISION = 1
 export const REPORT_BYTES = 64
 
@@ -289,10 +293,12 @@ export class MeterDecoder {
   decode(reportId: number, data: DataView) {
     if (data.byteLength !== REPORT_BYTES - 1) return null
     const owner = data.getUint32(3, true)
-    const valid = (data.getUint8(2) & 1) !== 0
+    const flags = data.getUint8(2)
+    const valid = (flags & 1) !== 0
     const levels = new Uint8Array(data.buffer, data.byteOffset + 15, 48)
     if (reportId === VU) {
-      return { kind: 'vu' as const, owner, peak: valid ? Math.max(levels[2], levels[3]) : 0 }
+      const leds = flags & LED_FRAME ? levels.slice(LED_OFFSET, LED_OFFSET + 3 * LEDS) : null
+      return { kind: 'vu' as const, owner, peak: valid ? Math.max(levels[2], levels[3]) : 0, leds }
     }
     if (reportId !== SPECTRUM) return null
     const part = data.getUint8(1)

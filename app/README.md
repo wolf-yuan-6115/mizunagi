@@ -64,7 +64,7 @@ Open the menu next to the profiles to import or export the current profile as Eq
 ## Limits
 
 - Volume and mute are read-only. The firmware takes them from USB audio controls and the buttons on the device.
-- The firmware does not report the LED mode. The app always shows the VU meter, with the volume bar and blinking states on top.
+- The LED bar mirrors the device. Older firmware does not report its LEDs, so the app then estimates them and always shows the VU meter.
 - One client at a time can receive meters. A second tab can still edit the EQ.
 
 See [AGENTS.md](AGENTS.md) for development.

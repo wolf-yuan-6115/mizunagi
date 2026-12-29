@@ -138,7 +138,32 @@ describe('meters', () => {
     await settle(500)
     board().streaming = false
     await settle(500)
-    expect(mizunagi.live).toEqual({ peak: 0, spectrum: null })
+    expect(mizunagi.live).toMatchObject({ peak: 0, spectrum: null })
+  })
+
+  const firstLed = () => Array.from(mizunagi.live.leds!.subarray(0, 3))
+
+  it('receives the LED frame while playing, muted and idle', async () => {
+    await settle(500)
+    expect(mizunagi.live.leds).toHaveLength(30)
+    expect(firstLed()).toEqual([0, 51, 22])
+    board().muted = true
+    await settle(400)
+    expect(firstLed()).toEqual([0, 51, 0])
+    board().streaming = false
+    await settle(400)
+    expect(firstLed()).toEqual([51, 51, 51])
+  })
+
+  it('has no LED frame from older firmware or without a session', async () => {
+    await settle(500)
+    mizunagi.setHidden(true)
+    expect(mizunagi.live.leds).toBeNull()
+    board().reportsLeds = false
+    mizunagi.setHidden(false)
+    await settle(500)
+    expect(mizunagi.live.peak).toBeGreaterThan(0)
+    expect(mizunagi.live.leds).toBeNull()
   })
 })
 

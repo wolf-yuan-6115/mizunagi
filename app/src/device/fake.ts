@@ -18,7 +18,9 @@
  */
 
 import { response } from './eq'
+import { FULL, LedBar } from './leds'
 import {
+  decibels,
   BANDS,
   COUNTERS,
   type Counters,
@@ -27,6 +29,8 @@ import {
   FEATURE,
   FILTER,
   FLAT_BAND,
+  LED_FRAME,
+  LED_OFFSET,
   Op,
   Page,
   PROFILES,
@@ -63,6 +67,8 @@ export class FakeDevice extends EventTarget {
   attenuation = 37
   /** Null acts like older firmware, which does not report it. */
   bitDepth: number | null = 32
+  /** Older firmware does not report its LEDs. */
+  reportsLeds = true
   session = 1
   temperature = 47.3
   counters = { ...Object.fromEntries(COUNTERS.map((name) => [name, 0])), powerEdges: 1, resets: 2 } as Counters
@@ -75,6 +81,7 @@ export class FakeDevice extends EventTarget {
   #reply = new Uint8Array(64)
   #cache = new Map<number, { request: string; reply: Uint8Array<ArrayBuffer> }>()
   #changedAt = -Infinity
+  #bar = new LedBar()
   #owner = 0
   #issued = 0
   #sources = 0
@@ -271,7 +278,13 @@ export class FakeDevice extends EventTarget {
     this.#sequence++
     const raw = (db: number) => Math.round(Math.min(240, Math.max(0, (db + 120) * 2)))
     const peak = raw(-3 - 14 * (1 - beat))
-    this.#emit(VU, 0, 0, flags, [peak - 20, peak - 22, peak, peak - 1], timestamp)
+    const vu = new Uint8Array(48)
+    if (flags) vu.set([peak - 20, peak - 22, peak, peak - 1])
+    const { streaming, muted, attenuation } = this
+    const playback = { rate: RATE, bitDepth: null, highSpeed: true, plugged: true, streaming, muted, attenuation }
+    const leds = this.#bar.update(timestamp, playback, decibels(peak))
+    if (this.reportsLeds) vu.set(leds.flat().map((channel) => Math.round(channel * FULL)), LED_OFFSET)
+    this.#emit(VU, 0, 0, flags | (this.reportsLeds ? LED_FRAME : 0), vu, timestamp)
 
     const after = (this.#sources & 2) !== 0
     const preamp = after ? this.#preamp() : 0
@@ -286,7 +299,7 @@ export class FakeDevice extends EventTarget {
     for (const part of [0, 1]) this.#emit(SPECTRUM, Number(after), part, flags, levels.slice(part * 48, part * 48 + 48), timestamp)
   }
 
-  #emit(reportId: number, source: number, part: number, flags: number, levels: number[], timestamp: number) {
+  #emit(reportId: number, source: number, part: number, flags: number, levels: ArrayLike<number>, timestamp: number) {
     const bytes = new Uint8Array(63)
     const data = new DataView(bytes.buffer)
     bytes.set([source, part, flags])

@@ -77,6 +77,8 @@ export type Source = 'before' | 'after'
 /** Latest meter frame. Read it from an animation frame, not from React state. */
 export interface Live {
   peak: number
+  /** The LED bar as the device shows it, or null when the firmware does not report it. */
+  leds: Uint8Array | null
   spectrum: Uint8Array | null
 }
 
@@ -113,7 +115,7 @@ const failedWith = (error: unknown, ...statuses: number[]) =>
   error instanceof StatusError && statuses.includes(error.status)
 
 export class Mizunagi {
-  readonly live: Live = { peak: 0, spectrum: null }
+  readonly live: Live = { peak: 0, leds: null, spectrum: null }
 
   #hid: HID | undefined
   #device: HIDDevice | null = null
@@ -380,13 +382,16 @@ export class Mizunagi {
   #onInput = ({ reportId, data }: HIDInputReportEvent) => {
     const frame = this.#meters.decode(reportId, data)
     if (!frame || !this.#owner || frame.owner !== this.#owner) return
-    if (frame.kind === 'vu') this.live.peak = frame.peak
-    else this.live.spectrum = frame.levels
+    if (frame.kind === 'vu') {
+      this.live.peak = frame.peak
+      this.live.leds = frame.leds
+    } else this.live.spectrum = frame.levels
   }
 
   #clearMeters() {
     this.#meters.reset()
     this.live.peak = 0
+    this.live.leds = null
     this.live.spectrum = null
   }
 
