@@ -89,11 +89,19 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Keep meter data out of React state. Read `mizunagi.live` in `useFrame`.
 - Respect `prefers-reduced-motion`.
 
+## Hardware checks passed
+
+Reported on the tested device on 2026-12-29:
+
+- Playback at 384 kHz with EQ enabled.
+- EQ adjustments during playback.
+- WebHID connection, reconnection and unplugging.
+
 ## Hardware checks pending
 
-- Connect from Chrome and Edge on Linux, macOS and Windows. Confirm the device chooser, automatic reconnection and unplugging.
+- Record device chooser, automatic reconnection and unplugging results for Chrome and Edge on Linux, macOS and Windows. The initial pass did not specify the browser or OS.
 - Compare the LED bar in the app with the device in both LED modes during playback, on volume and mode changes, while muted, with the sink closed and after it dims.
-- Confirm that dragging a band during playback has no audible dropouts and that the device settles on the last value.
+- Confirm that the device retains the final band value after dragging.
 - Save a profile and a power-on profile, power-cycle the device and confirm both.
 - Play 16, 24 and 32-bit streams at the same sample rate and confirm that the bit depth in the app follows. Check that it shows 32-bit on firmware without the field.
 - Open the status view during playback at each sample rate. Confirm that audio has no dropouts, and compare the values with the `temp` and other diagnostic commands on the console.
