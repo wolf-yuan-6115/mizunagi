@@ -19,7 +19,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Mizunagi } from './device/device'
-import type { Playback } from './device/protocol'
+import { BIT_DEPTH, type Playback } from './device/protocol'
 import type { View } from './scene/Framing'
 import { KEYS } from './scene/keys'
 import { Scene } from './scene/Scene'
@@ -151,6 +151,12 @@ function Readout({ playback }: { playback: Playback }) {
         <dt>Sample rate</dt>
         <dd>{problem ?? formatRate(rate)}</dd>
       </div>
+      {!problem && (
+        <div>
+          <dt>Bit depth</dt>
+          <dd>{BIT_DEPTH}-bit</dd>
+        </div>
+      )}
     </dl>
   )
 }

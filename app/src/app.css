@@ -649,7 +649,13 @@ h1 {
   justify-self: end;
 }
 
-/* The USB cable runs behind the values and fades out before them. */
+/* The cables run behind the values and fade out before them. */
+.status .readout {
+  inset: auto var(--panel) 0 0;
+  padding: 72px var(--pad) var(--pad);
+  background: linear-gradient(transparent, var(--desk) 64px);
+}
+
 .status-panel {
   background: linear-gradient(90deg, transparent, var(--desk) 48px);
   box-sizing: content-box;
@@ -832,6 +838,13 @@ dialog {
   }
 }
 
+/* The case is next to the readout in the EQ view and leaves room for two values. */
+@media (width >= 860px) {
+  .eq .readout > :nth-child(3) {
+    display: none;
+  }
+}
+
 /* Keep in sync with WIDE in src/scene/Framing.tsx. */
 @media (width < 860px) {
   :root {
@@ -863,6 +876,7 @@ dialog {
     overflow: visible;
   }
 
+  .status .readout,
   .status-panel {
     box-sizing: border-box;
     background: none;

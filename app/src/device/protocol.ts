@@ -60,6 +60,8 @@ export const Status = {
   storageBusy: 12,
 } as const
 
+/** The only PCM format in the USB descriptors. The device does not report it over HID. */
+export const BIT_DEPTH = 32
 export const PROFILES = 5
 export const BANDS = 10
 export const SPECTRUM_BANDS = 96
