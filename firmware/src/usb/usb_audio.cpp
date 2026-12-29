@@ -57,6 +57,7 @@ struct DmaBuffer {
 };
 
 __attribute__((section(".dma"))) DmaBuffer dma;
+uac::PcmDecoder decoder;
 static_assert(sizeof(dma.setup_data) >= 98 && sizeof(dma.setup_data) >= hid::report_descriptor.size());
 usb_setup_struct_t setup_packet;
 UsbAudio* usb_instance;
@@ -657,9 +658,8 @@ usb_status_t UsbAudio::out_done(usb_device_handle, usb_device_endpoint_callback_
         self.arm_out();
         const auto rearm_cycles = DWT->CYCCNT - self.irq_start_;
         std::span<const std::byte> packet;
-        if (message->length && message->buffer) {
-            packet = uac::unpack_pcm(std::span<std::uint8_t, max_packet_bytes>{message->buffer, max_packet_bytes},
-                                     message->length, *self.rate_, self.alternate_);
+        if (message->length && message->length <= max_packet_bytes && message->buffer) {
+            packet = decoder.unpack({message->buffer, message->length}, *self.rate_, self.alternate_);
         }
         if (!packet.empty()) {
             counters.usb_packets = counters.usb_packets + 1;

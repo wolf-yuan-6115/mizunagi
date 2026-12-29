@@ -36,30 +36,64 @@ constexpr unsigned endpoint_bytes(unsigned alt)
     return rates.back().packet_bytes(subslot_bytes[alt]);
 }
 
-// The other OUT buffer is already armed. Expand backwards in the completed
-// buffer so a 32-bit store never overwrites a sample we still need to read.
-inline std::span<const std::byte> unpack_pcm(std::span<std::uint8_t, max_packet_bytes> buffer,
-                                            unsigned length, const Rate& rate, unsigned alt)
-{
-    static_assert(std::endian::native == std::endian::little);
-    if (!alt || alt >= subslot_bytes.size())
-        return {};
-    const unsigned width = subslot_bytes[alt];
-    if (length > endpoint_bytes(alt) || length > rate.packet_bytes(width) || length % (2 * width) != 0)
-        return {};
-    if (width == 4)
-        return std::as_bytes(buffer.first(length));
+// The USB interrupt owns this DTCM scratch space. Read the non-cacheable
+// DMA buffer once in aligned words and keep expanded samples local for the
+// PCM ring and peak meter. Native 32-bit packets need no conversion.
+class PcmDecoder {
+public:
+    std::span<const std::byte> unpack(std::span<const std::uint8_t> packet, const Rate& rate, unsigned alt)
+    {
+        static_assert(std::endian::native == std::endian::little);
+        if (!alt || alt >= subslot_bytes.size())
+            return {};
+        const unsigned width = subslot_bytes[alt];
+        if (packet.size() > endpoint_bytes(alt) || packet.size() > rate.packet_bytes(width) ||
+            packet.size() % (2 * width) != 0)
+            return {};
+        if (width == 4)
+            return std::as_bytes(packet);
 
-    const unsigned samples = length / width;
-    for (unsigned i = samples; i != 0; --i) {
-        const auto* src = buffer.data() + (i - 1) * width;
-        // Left-align two's-complement PCM, zero-filling the low bits.
-        std::uint32_t value = std::uint32_t{src[width - 1]} << 24 | std::uint32_t{src[width - 2]} << 16;
-        if (width == 3)
-            value |= std::uint32_t{src[0]} << 8;
-        std::memcpy(buffer.data() + (i - 1) * 4, &value, sizeof(value));
+        auto* out = samples_.data();
+        const auto* src = packet.data();
+        if (width == 2) {
+            for (unsigned i = 0; i < packet.size(); i += 4) {
+                const auto pair = word(src + i);
+                *out++ = pair << 16;
+                *out++ = pair & 0xffff0000u;
+            }
+        } else {
+            // Two packed stereo frames occupy exactly three USB words.
+            unsigned remaining = packet.size();
+            while (remaining >= 12) {
+                const auto a = word(src), b = word(src + 4), c = word(src + 8);
+                *out++ = a << 8;
+                *out++ = ((a >> 24) | (b << 8)) << 8;
+                *out++ = ((b >> 16) | (c << 16)) << 8;
+                *out++ = c & 0xffffff00u;
+                src += 12;
+                remaining -= 12;
+            }
+            if (remaining) {
+                // Odd frame count. Only six bytes remain.
+                const auto a = word(src);
+                std::uint16_t b;
+                std::memcpy(&b, src + 4, sizeof(b));
+                *out++ = a << 8;
+                *out++ = ((a >> 24) | (std::uint32_t{b} << 8)) << 8;
+            }
+        }
+        return std::as_bytes(std::span{samples_.data(), out});
     }
-    return std::as_bytes(buffer.first(samples * 4));
-}
+
+private:
+    static std::uint32_t word(const std::uint8_t* src)
+    {
+        std::uint32_t value;
+        std::memcpy(&value, src, sizeof(value));
+        return value;
+    }
+
+    std::array<std::uint32_t, max_packet_bytes / 4> samples_;
+};
 
 } // namespace mizunagi::uac

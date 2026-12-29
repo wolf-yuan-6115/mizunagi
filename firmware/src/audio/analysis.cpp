@@ -256,21 +256,30 @@ void Analyzer::service(hid::Streams& streams, Word now)
 {
     if (!(active_ & 2))
         return;
-    if (capture.drops() != dropped_) {
+    // Finish the current FFTs from the contiguous pre-gap history.
+    // Cancelling on every overflow can starve the display indefinitely.
+    const bool gap = capture.drops() != dropped_;
+    if (gap && level_ == octaves) {
         capture.discard();
         reset_spectrum(rate_);
-        level_ = octaves;
+        // Don't replace the completed frame with an empty report if the
+        // next deadline coincides with clearing the discontinuity.
+        spectrum_timer_.due(now, missed_);
         ++missed_;
+        return;
     }
-    if (const auto* block = capture.front()) {
+    if (const auto* block = gap ? nullptr : capture.front()) {
         ingest(*block);
         received_ = true;
         capture.pop();
     }
-    if (spectrum_timer_.due(now, missed_)) {
+    const bool due = spectrum_timer_.due(now, missed_);
+    if (due && level_ != octaves) {
+        // Skip this deadline so the previous frame can finish.
+        ++missed_;
+    } else if (due) {
         if (!received_) {
             streams.publish(1, now, 0, {});
-            level_ = octaves;
             return;
         }
         received_ = false;
@@ -278,8 +287,6 @@ void Analyzer::service(hid::Streams& streams, Word now)
         // nearly zero Hann tail. Leave time for both reports before expiry.
         if (!streams.subscribed(1) && fill_ < 3 * n / 4)
             return;
-        if (level_ != octaves)
-            ++missed_;
         level_ = 0;
         frame_time_ = now;
     }

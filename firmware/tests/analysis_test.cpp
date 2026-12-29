@@ -19,6 +19,7 @@
 
 #include "audio/analysis.hpp"
 #include "audio/equalizer.hpp"
+#include "usb/pcm.hpp"
 #include "usb/usb_hid.hpp"
 #include <cassert>
 #include <cmath>
@@ -252,12 +253,82 @@ void test_continuous_capture()
     streams.reset();
     capture.configure(0, 0, 3);
 }
+
+void test_spectrum_overflow()
+{
+    hid::Streams streams;
+    hid::Report request{hid::feature, hid::revision, hid::subscribe, 0, 1};
+    request.put(0, 2, 1);
+    request.put(1, 2, 1);
+    auto reply = request.reply();
+    assert(streams.command(request, reply, 0, true, true) == hid::ok);
+    Analyzer engine{};
+    const auto reset = engine.configure(streams, 384000, 0);
+    capture.configure(engine.active(), streams.sources(), reset);
+    // Reconstruct a millisecond of 384 kHz packed 24-bit audio from eight
+    // USB packets. One cycle per packet gives an 8 kHz tone.
+    std::array<Byte, 48 * 6> packet{};
+    for (unsigned i = 0; i < 48; ++i) {
+        const auto x = std::int32_t(std::sin(2 * std::numbers::pi * i / 48) * 4194304.);
+        hid::write(packet.data() + i * 6, x, 3);
+        hid::write(packet.data() + i * 6 + 3, -x, 3);
+    }
+    uac::PcmDecoder decoder;
+    PcmRing ring;
+    for (unsigned i = 0; i < 8; ++i)
+        assert(ring.write(decoder.unpack(packet, *find_rate(384000), 2)));
+    StereoFrame block[max_block_frames]{};
+    assert(ring.read(block) == max_block_frames);
+
+    // Overflow the four-block queue during every spectrum frame, then
+    // let the foreground catch up. The next frame must also make progress.
+    const auto before = capture.drops();
+    unsigned frames = 0;
+    for (unsigned ms = 1; ms <= 120; ++ms) {
+        capture.push(block, 1);
+        engine.service(streams, ms);
+        if (ms * spectrum_hz / 1000 != (ms - 1) * spectrum_hz / 1000) {
+            for (unsigned i = 0; i < 5; ++i)
+                capture.push(block, 1);
+        }
+        for (unsigned slice = 0; slice < 4; ++slice)
+            engine.service(streams, ms);
+        if (auto* low = streams.next()) {
+            assert(low->at(0) == hid::spectrum_report_id && low->at(2) == 0);
+            assert(low->at(3) & hid::levels_valid);
+            const auto sequence = hid::read(low->data() + 8);
+            streams.delivered();
+            const auto* high = streams.next();
+            assert(high && high->at(2) == 1 && hid::read(high->data() + 8) == sequence);
+            assert(*std::max_element(high->payload(), high->payload() + 48) > 200);
+            streams.delivered();
+            ++frames;
+        }
+    }
+    assert(frames == 7 && capture.drops() >= before + frames && engine.missed() == frames);
+    // A late transform must keep its original timestamp across a deadline.
+    for (unsigned ms = 121; ms <= 134; ++ms) {
+        capture.push(block, 1);
+        engine.service(streams, ms);
+    }
+    for (unsigned slice = 0; slice < 8; ++slice)
+        engine.service(streams, 150);
+    for (unsigned part = 0; part < 2; ++part) {
+        const auto* report = streams.next();
+        assert(report && report->at(2) == part && (report->at(3) & hid::levels_valid));
+        assert(hid::read(report->data() + 12) == 134);
+        streams.delivered();
+    }
+    streams.reset();
+    capture.configure(0, 0, 3);
+}
 } // namespace
 
 void test_analysis()
 {
     test_led_reports();
     test_continuous_capture();
+    test_spectrum_overflow();
     // Cold one-shot, no renewal. Allow bass history to warm up and ensure
     // that delivery releases ownership and leaves no residual capture.
     hid::Streams one;

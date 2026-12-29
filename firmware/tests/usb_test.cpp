@@ -155,10 +155,12 @@ void descriptor_test()
 
 void pcm_packet_test()
 {
-    std::array<std::uint8_t, max_packet_bytes> buffer{};
+    uac::PcmDecoder decoder;
+    std::array<std::uint8_t, max_packet_bytes + 8> storage{};
+    auto buffer = std::span{storage};
     assert(uac::bit_depth(0) == 0);
-    assert(uac::unpack_pcm(buffer, 8, rates.back(), 0).empty());
-    assert(uac::unpack_pcm(buffer, 8, rates.back(), 4).empty());
+    assert(decoder.unpack(buffer.first(8), rates.back(), 0).empty());
+    assert(decoder.unpack(buffer.first(8), rates.back(), 4).empty());
     constexpr std::array samples{0x80000000u, 0x7fffffffu, 0u, 0xffffffffu, 0x12345678u, 0xfedcba98u};
     for (unsigned alt = 1; alt <= 3; ++alt) {
         const unsigned width = 5 - alt;
@@ -167,15 +169,15 @@ void pcm_packet_test()
         for (const auto& rate : rates) {
             const unsigned max_frames = (rate.hz + 7999) / 8000 + 1;
             const unsigned limit = max_frames * 2 * width;
-            assert(uac::unpack_pcm(buffer, 0, rate, alt).empty());
-            assert(uac::unpack_pcm(buffer, limit - 1, rate, alt).empty());
-            assert(uac::unpack_pcm(buffer, limit - width, rate, alt).empty());
-            assert(uac::unpack_pcm(buffer, limit + 2 * width, rate, alt).empty());
+            assert(decoder.unpack(buffer.first(0), rate, alt).empty());
+            assert(decoder.unpack(buffer.first(limit - 1), rate, alt).empty());
+            assert(decoder.unpack(buffer.first(limit - width), rate, alt).empty());
+            assert(decoder.unpack(buffer.first(limit + 2 * width), rate, alt).empty());
             for (unsigned count = 1; count <= max_frames; ++count) {
-                auto data = std::span{buffer};
+                auto data = buffer.first(count * 2 * width);
                 for (unsigned i = 0; i < count * 2; ++i)
                     uac::encode(data.subspan(i * width, width), samples[i % samples.size()] >> shift);
-                const auto packet = uac::unpack_pcm(buffer, count * 2 * width, rate, alt);
+                const auto packet = decoder.unpack(data, rate, alt);
                 assert(packet.size() == count * sizeof(StereoFrame));
                 PcmRing ring;
                 assert(ring.write(packet));
