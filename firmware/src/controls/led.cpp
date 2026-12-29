@@ -43,16 +43,15 @@ void LedStrip::initialize()
     pit_config_t config{};
     PIT_GetDefaultConfig(&config);
     PIT_Init(PIT, &config);
-    PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, 6); // 250 ns × 5 = 1.25 µs per symbol.
     DMAMUX_EnablePeriodTrigger(DMAMUX, led_channel);
     DMAMUX_EnableAlwaysOn(DMAMUX, led_channel, true);
-    start({});
+    start({}, LedTiming::normal);
     while (frames_.sending()) {
-        service({}, false);
+        service({}, LedTiming::normal, false);
     }
 }
 
-void LedStrip::start(const LedFrame& frame)
+void LedStrip::start(const LedFrame& frame, LedTiming timing)
 {
     encode_led_frame(waveform, frame, rgb_pin);
     InterruptGuard guard;
@@ -62,6 +61,8 @@ void LedStrip::start(const LedFrame& frame)
                          4, 4, sizeof(waveform), kEDMA_MemoryToPeripheral);
     EDMA_SetTransferConfig(DMA0, led_channel, &transfer, nullptr);
     GPIO1->DR_SET = rgb_pin;
+    // Change the period only while the timer is stopped between frames.
+    PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, static_cast<unsigned>(timing));
     PIT_ClearStatusFlags(PIT, kPIT_Chnl_0, kPIT_TimerFlag);
     __DSB();
     frames_.start(Board::milliseconds(), frame);
@@ -90,7 +91,7 @@ void LedStrip::handle_dma_error()
     }
 }
 
-void LedStrip::service(const LedFrame& frame, bool blackout)
+void LedStrip::service(const LedFrame& frame, LedTiming timing, bool blackout)
 {
     blackout_requested_ |= blackout;
     if (!frames_.sending()) {
@@ -100,7 +101,7 @@ void LedStrip::service(const LedFrame& frame, bool blackout)
         const LedFrame black{};
         const auto& next = blackout_requested_ ? black : frame;
         if (frames_.ready(Board::milliseconds(), next, blackout_requested_)) {
-            start(next);
+            start(next, blackout_requested_ ? LedTiming::normal : timing);
         }
         return;
     }

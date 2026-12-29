@@ -118,7 +118,7 @@ void firmware_main()
         }
         const auto frame = display.update(now, state.link, button, volume.attenuation(), state.muted, state.peak,
                                           state.activity || plug_changed);
-        leds.service(frame, state.link != DisplayLink::streaming && frame == LedFrame{});
+        leds.service(frame, display.timing(), state.link != DisplayLink::streaming && frame == LedFrame{});
         hid_control.service();
         console.service(Board::milliseconds());
         // Don't spend the next USB interval asleep with PCM queued for analysis.

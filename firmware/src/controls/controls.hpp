@@ -72,6 +72,9 @@ struct Rgb {
 
 using LedFrame = std::array<Rgb, led_count>;
 
+// 24 MHz timer cycles per DMA word, five words per bit.
+enum class LedTiming : unsigned { normal = 6, vu = 7 };
+
 enum class DisplayLink { off, idle, streaming };
 enum class DisplayButton { none, volume, mode };
 
@@ -80,6 +83,7 @@ public:
     explicit LedDisplay(std::uint8_t loudest) : loudest_(loudest) {}
     LedFrame update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
                     bool muted, std::uint32_t peak, bool activity = false);
+    LedTiming timing() const { return timing_; }
 
 private:
     enum class Mode { volume, vu };
@@ -89,6 +93,7 @@ private:
 
     const std::uint8_t loudest_;
     Mode mode_{Mode::vu};
+    LedTiming timing_{LedTiming::normal};
     std::optional<int> vu_level_q8_;
     DisplayLink link_{DisplayLink::off};
     bool muted_{};
@@ -126,7 +131,7 @@ private:
     bool failed_blackout_{};
 };
 
-// One DMA word per 250 ns tick. The pin is high before and after the frame.
+// One DMA word per timer tick. The pin is high before and after the frame.
 void encode_led_frame(std::span<std::uint32_t, led_words> waveform, const LedFrame& frame, std::uint32_t pin);
 
 } // namespace mizunagi

@@ -84,6 +84,8 @@ To use your own flashloader or image, run `just flash /path/to/ivt_flashloader.b
 
 Each of the ten LEDs covers 10 percentage points on a cubic scale matching the Linux mixer, where −60 dB is 10% and 0 dB is 100%. A steady peak at one-eighth of full scale lights five LEDs on the VU meter.
 
+Live VU frames use about 686 kbit/s on the RGB data line (350 µs for ten LEDs). Other displays, including the volume overlay, use 800 kbit/s (300 µs). Normal updates remain at least 34 ms apart.
+
 ## EQ and live meters
 
 The [web app](../app/README.md) edits the EQ and shows live levels over USB HID. The device stores five profiles of ten filters each, plus the profile to load at startup. Edits apply immediately but are lost on reboot unless saved.

@@ -79,6 +79,32 @@ void led_timing_test()
     assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
 }
 
+void led_data_rate_test()
+{
+    LedDisplay display(0);
+    const auto ticks = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
+                           bool muted = false, std::uint8_t attenuation = 19) {
+        display.update(now, link, button, attenuation, muted, 0x80000000u);
+        return static_cast<unsigned>(display.timing());
+    };
+
+    // At 24 MHz, five DMA words per bit give 30 or 35 clocks per bit.
+    assert(ticks(0) == 6); // Boot sweep
+    assert(ticks(700) == 7);
+    assert(ticks(800, streaming, none, true) == 6);
+    assert(ticks(900) == 7);
+    ticks(1000, streaming, DisplayButton::volume, false, 17);
+    assert(ticks(1200, streaming, none, false, 17) == 6); // Volume overlay
+    assert(ticks(2700, streaming, none, false, 17) == 7);
+    assert(ticks(2800, streaming, mode) == 6);
+    assert(ticks(3800) == 6); // Volume mode
+    assert(ticks(3900, streaming, mode) == 6); // VU intro
+    assert(ticks(4900) == 7);
+    assert(ticks(5000, DisplayLink::idle) == 6);
+    assert(ticks(5100) == 7);
+    assert(ticks(5200, DisplayLink::off) == 6);
+}
+
 void led_retry_test()
 {
     constexpr LedFrame white{{{51, 51, 51}}}, black{};
@@ -479,6 +505,7 @@ void test_leds()
 {
     led_waveform_test();
     led_timing_test();
+    led_data_rate_test();
     led_retry_test();
     default_display_test();
     volume_display_test();

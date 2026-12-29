@@ -283,6 +283,7 @@ LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton b
 LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned percent,
                             bool adjusted, bool muted, std::uint32_t peak)
 {
+    timing_ = LedTiming::normal;
     const unsigned elapsed = now - last_update_;
     last_update_ = now;
 
@@ -394,6 +395,7 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
         volume_during_intro_ = false;
     }
     if (overlay_progress_ == 0) {
+        timing_ = LedTiming::vu;
         return base;
     }
     if (overlay_progress_ <= overlay_fade_ms) {
