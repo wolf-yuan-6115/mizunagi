@@ -46,7 +46,7 @@
     *(.text.USB_EhciPhyGetBase .rodata.*UsbPhy*)
     *memcpy*.o(.text*) *memmove*.o(.text*) *memchr*.o(.text*) *memcmp*.o(.text*) *memset*.o(.text*)
     *_aeabi_uldivmod.o(.text*) *_udivmoddi4.o(.text*) *_dvmd_tls.o(.text*)
-    *(.rodata.*rates* .text.*find_rate*)
+    *(.rodata.*rates* .rodata.*subslot_bytes* .text.*find_rate*)
     *(.text.OSA_EnterCritical .text.OSA_ExitCritical)
     *(.text.*uac*encode* .text.*ByteQueue* .text.*atomic*load*)
 

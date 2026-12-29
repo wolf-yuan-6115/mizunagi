@@ -172,7 +172,7 @@ void Console::execute(Terminal& terminal, Command command, std::uint32_t now)
                 " edges=%" PRIu32 " ignored=%" PRIu32 " stops=%" PRIu32 " resets=%" PRIu32
                 " resumes=%" PRIu32 " LEDerr=%" PRIu32,
                 usb.high_speed ? "480M" : "12M", unsigned(usb.configured),
-                unsigned(usb.streaming), unsigned(usb.suspended), on_off(usb.vbus), usb.rate,
+                unsigned(usb.alternate), unsigned(usb.suspended), on_off(usb.vbus), usb.rate,
                 counters.vbus_edges, counters.ignored_dips, counters.vbus_interruptions,
                 counters.usb_resets, counters.usb_resumes, counters.led_errors);
         break;
@@ -236,18 +236,24 @@ hid::Status Console::diagnostic(const hid::Work& work, hid::Report& out, std::ui
 {
     const auto page = work.request.page();
     out[14] = 8;
-    const auto run = usb_.request();
+    PlaybackRequest run;
+    UsbState usb;
+    {
+        // A host format change can start a new session even at the same rate.
+        InterruptGuard guard;
+        run = usb_.request();
+        usb = usb_.state();
+    }
     out.put(0, run.session);
     switch (page) {
     case 0: {
-        const auto usb = usb_.state();
         const auto power = Board::audio_power_state();
         const auto uptime = Board::uptime_milliseconds();
         out.put(4, uptime);
         out.put(8, uptime >> 32);
         out.put(12, usb.rate);
         out.put(16,
-                usb.high_speed | usb.configured << 1 | usb.suspended << 2 | usb.vbus << 3 | usb.streaming << 4 |
+                usb.high_speed | usb.configured << 1 | usb.suspended << 2 | usb.vbus << 3 | (usb.alternate != 0) << 4 |
                     run.plug_confirmed << 5,
                 1);
         out.put(17,
@@ -260,6 +266,7 @@ hid::Status Console::diagnostic(const hid::Work& work, hid::Report& out, std::ui
         out.put(24, run.stop_sequence);
         out.put(28, usb_.muted(), 1);
         out.put(29, usb_.attenuation(), 1);
+        out.put(30, run.bit_depth, 1);
         return hid::ok;
     }
     case 1: {

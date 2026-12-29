@@ -91,7 +91,7 @@ void firmware_main()
         if (usb_state != previous_usb) {
             logging::write(logging::Level::info, "usb", "%s config=%u alt=%u suspend=%u VBUS=%u rate=%lu Hz",
                            usb_state.high_speed ? "high-speed" : "full-speed",
-                           unsigned(usb_state.configured), unsigned(usb_state.streaming),
+                           unsigned(usb_state.configured), unsigned(usb_state.alternate),
                            unsigned(usb_state.suspended), unsigned(usb_state.vbus),
                            static_cast<unsigned long>(usb_state.rate));
             previous_usb = usb_state;

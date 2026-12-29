@@ -10,7 +10,7 @@ The name **Mizunagi (水凪)** combines the Japanese words *mizu* (水), meaning
 
 Inside, an **ESS ES9018K2M** DAC feeds a pair of **TI OPA1612** op-amps in the I/V stage. A **TI OPA1622** amplifier drives the headphone output.
 
-The bench firmware advertises **32-bit stereo PCM** over high-speed USB Audio Class 2 at **44.1, 48, 88.2, 96, 176.4, 192, 352.8, and 384 kHz**.
+The bench firmware advertises **16-bit, packed 24-bit, and 32-bit stereo PCM** over high-speed USB Audio Class 2 at **44.1, 48, 88.2, 96, 176.4, 192, 352.8, and 384 kHz**.
 
 ## [`board/`](board/)
 

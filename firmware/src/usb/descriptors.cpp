@@ -47,6 +47,20 @@ constexpr auto product = string_descriptor(u"Mizunagi USB Audio");
 constexpr auto high_speed_required = string_descriptor(u"High-speed USB required");
 constexpr auto controls = string_descriptor(u"Mizunagi Controls");
 
+constexpr std::array<std::uint8_t, stream_descriptor_bytes> stream_descriptor(std::uint8_t alt)
+{
+    const auto width = subslot_bytes[alt];
+    const auto packet = endpoint_bytes(alt);
+    return {
+        9, 4, as_interface, alt, 2, 1, 2, 0x20, 0,
+        16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
+        6, 0x24, 2, 1, width, bit_depth(alt),
+        7, 5, out_endpoint, 0x05, low(packet), high(packet), 1,
+        8, 0x25, 1, 0, 0, 0, 0, 0,
+        7, 5, feedback_endpoint, 0x11, 4, 0, 4,
+    };
+}
+
 constexpr std::array<std::uint8_t, hid::descriptor_bytes> hid_descriptor(bool hs)
 {
     std::array<std::uint8_t, hid::descriptor_bytes> descriptor{
@@ -102,16 +116,13 @@ Descriptors::Descriptors(Identity identity)
           12, 0x24, 3, 3, 0x02, 0x03, 0, feature_id, clock_id, 0, 0, 0,
           7, 5, status_endpoint, 3, status_bytes, 0, 4,
           9, 4, as_interface, 0, 0, 1, 2, 0x20, 0,
-          9, 4, as_interface, 1, 2, 1, 2, 0x20, 0,
-          16, 0x24, 1, 1, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
-          6, 0x24, 2, 1, 4, 32,
-          7, 5, out_endpoint, 0x05, low(max_packet_bytes), high(max_packet_bytes), 1,
-          8, 0x25, 1, 0, 0, 0, 0, 0,
-          7, 5, feedback_endpoint, 0x11, 4, 0, 4,
       },
       full_speed{9, 2, low(full_speed_bytes), high(full_speed_bytes), hid::interface_number(false) + 1,
                  1, 0, 0x80, 50, 9, 4, 0, 0, 0, 0xff, 0, 0, 3}
 {
+    auto stream = high_speed.begin() + stream_offset;
+    for (unsigned alt = 1; alt < subslot_bytes.size(); ++alt)
+        stream = std::ranges::copy(stream_descriptor(alt), stream).out;
 #if MIZUNAGI_USB_CDC
     std::ranges::copy(cdc_descriptor(true), high_speed.end() - hid::descriptor_bytes - cdc::descriptor_bytes);
     std::ranges::copy(cdc_descriptor(false), full_speed.end() - hid::descriptor_bytes - cdc::descriptor_bytes);

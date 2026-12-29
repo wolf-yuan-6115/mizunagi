@@ -196,7 +196,7 @@ void Control::maintain_storage()
     if (!writer_ || maintenance_fault_ || !journal_.maintenance_needed())
         return;
     const auto state = usb_.state();
-    if (!state.streaming && !state.suspended && !Board::audio_power_state().avcc)
+    if (!state.alternate && !state.suspended && !Board::audio_power_state().avcc)
         maintenance_fault_ = journal_.maintain(nor::records(), writer_) == failed;
 }
 

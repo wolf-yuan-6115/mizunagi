@@ -19,7 +19,7 @@
 
 #pragma once
 
-#include "audio/audio.hpp"
+#include "pcm.hpp"
 #include "usb_hid.hpp"
 #if MIZUNAGI_USB_CDC
 #include "cdc_acm.hpp"
@@ -40,7 +40,10 @@ inline constexpr unsigned cdc_descriptor_bytes = cdc::descriptor_bytes;
 #else
 inline constexpr unsigned cdc_descriptor_bytes = 0;
 #endif
-inline constexpr unsigned high_speed_bytes = 159 + cdc_descriptor_bytes + hid::descriptor_bytes;
+inline constexpr unsigned stream_offset = 106; // Through AudioStreaming alt 0.
+inline constexpr unsigned stream_descriptor_bytes = 9 + 16 + 6 + 7 + 8 + 7;
+inline constexpr unsigned high_speed_bytes = stream_offset + (subslot_bytes.size() - 1) * stream_descriptor_bytes +
+                                             cdc_descriptor_bytes + hid::descriptor_bytes;
 inline constexpr unsigned full_speed_bytes = 18 + cdc_descriptor_bytes + hid::descriptor_bytes;
 
 struct Identity {

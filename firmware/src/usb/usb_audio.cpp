@@ -235,7 +235,8 @@ __attribute__((section(".foreground"))) PlaybackRequest UsbAudio::request() cons
 {
     InterruptGuard guard;
     const bool stream = high_speed_ && configured_ && vbus_ && !suspended_ && !resetting_ && alternate_;
-    return {stream ? rate_ : nullptr, session_, board_.stop_sequence(), board_.interlock(), board_.jack_confirmed()};
+    return {stream ? rate_ : nullptr, session_, board_.stop_sequence(), board_.interlock(), board_.jack_confirmed(),
+            uac::bit_depth(alternate_)};
 }
 
 UsbState UsbAudio::state() const
@@ -274,7 +275,8 @@ usb_status_t UsbAudio::event(usb_device_handle handle, std::uint32_t event)
         cdc_.bus_reset();
 #endif
         arm_vbus_latch();
-        configured_ = alternate_ = suspended_ = resetting_ = false;
+        configured_ = suspended_ = resetting_ = false;
+        alternate_ = 0;
         display_interrupted_ = true;
         out_pending_ = feedback_pending_ = status_pending_ = false;
         next_out_ = 0;
@@ -393,7 +395,7 @@ usb_status_t UsbAudio::configure(unsigned config)
 void UsbAudio::close_stream()
 {
     if (alternate_) {
-        alternate_ = false;
+        alternate_ = 0;
         board_.silence();
         change_stream();
         USB->USBINTR = USB->USBINTR & ~USB_USBINTR_SRE_MASK;
@@ -405,7 +407,7 @@ void UsbAudio::close_stream()
 
 usb_status_t UsbAudio::set_interface(unsigned interface, unsigned alt)
 {
-    if (!configured_ || alt > 1) {
+    if (!configured_ || alt >= uac::subslot_bytes.size()) {
         return kStatus_USB_InvalidRequest;
     }
     if (interface == uac::ac_interface || interface == hid::interface_number(high_speed_)) {
@@ -425,7 +427,7 @@ usb_status_t UsbAudio::set_interface(unsigned interface, unsigned alt)
         display_activity_ = true;
         return kStatus_USB_Success;
     }
-    auto result = init_endpoint(uac::out_endpoint, max_packet_bytes, USB_ENDPOINT_ISOCHRONOUS, 1, out_done);
+    auto result = init_endpoint(uac::out_endpoint, uac::endpoint_bytes(alt), USB_ENDPOINT_ISOCHRONOUS, 1, out_done);
     if (result != kStatus_USB_Success) {
         return result;
     }
@@ -435,7 +437,7 @@ usb_status_t UsbAudio::set_interface(unsigned interface, unsigned alt)
         return result;
     }
 
-    alternate_ = true;
+    alternate_ = alt;
     change_stream();
     next_out_ = 0;
     arm_out();
@@ -458,7 +460,7 @@ bool UsbAudio::get_interface(unsigned interface, std::uint8_t& alt) const
         return true;
     }
     if (interface == uac::as_interface && high_speed_) {
-        alt = alternate_ ? 1 : 0;
+        alt = alternate_;
         return true;
     }
 #if MIZUNAGI_USB_CDC
@@ -638,7 +640,7 @@ void UsbAudio::arm_out()
     if (!out_pending_) {
         auto& buffer = dma.out[next_out_];
         out_pending_ = USB_DeviceRecvRequest(handle_, uac::out_endpoint, buffer.data(),
-                                             buffer.size()) == kStatus_USB_Success;
+                                             uac::endpoint_bytes(alternate_)) == kStatus_USB_Success;
         if (out_pending_) {
             next_out_ ^= 1;
         } else {
@@ -654,11 +656,14 @@ usb_status_t UsbAudio::out_done(usb_device_handle, usb_device_endpoint_callback_
     if (self.alternate_ && !self.suspended_ && !self.resetting_ && message->length != USB_CANCELLED_TRANSFER_LENGTH) {
         self.arm_out();
         const auto rearm_cycles = DWT->CYCCNT - self.irq_start_;
-        if (message->length != 0 && message->buffer && message->length <= self.rate_->packet_bytes() &&
-            message->length % sizeof(StereoFrame) == 0) {
+        std::span<const std::byte> packet;
+        if (message->length && message->buffer) {
+            packet = uac::unpack_pcm(std::span<std::uint8_t, max_packet_bytes>{message->buffer, max_packet_bytes},
+                                     message->length, *self.rate_, self.alternate_);
+        }
+        if (!packet.empty()) {
             counters.usb_packets = counters.usb_packets + 1;
             if (self.vbus_) {
-                const auto packet = std::as_bytes(std::span{message->buffer, message->length});
                 self.board_.receive(self.session_, packet, rearm_cycles);
                 if (!self.volume_.muted()) {
                     self.meter_.add(packet);

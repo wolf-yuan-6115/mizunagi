@@ -44,7 +44,7 @@ struct UsbState {
     bool configured;
     bool suspended;
     bool vbus;
-    bool streaming;
+    std::uint8_t alternate;
     std::uint32_t rate;
 
     bool operator==(const UsbState&) const = default;
@@ -123,7 +123,7 @@ private:
     bool high_speed_{};
     bool resetting_{};
     bool configured_{};
-    bool alternate_{};
+    std::uint8_t alternate_{};
     bool suspended_{};
     VbusFilter vbus_filter_;
     bool vbus_{};

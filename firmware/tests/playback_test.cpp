@@ -127,6 +127,32 @@ void playback_test()
     assert(hw.running_rate == 384000 && hw.amp && !hw.muted);
 }
 
+void depth_change_test()
+{
+    Volume volume(120);
+    FakeBoard hw;
+    Playback playback(hw, volume, true);
+    PlaybackRequest request{find_rate(48000), 1, 0, 0, true, 32};
+    unsigned now = 0;
+    while (now < 200)
+        playback.service(now++, request);
+    for (unsigned depth : {16, 24, 32}) {
+        assert(hw.amp && !hw.muted);
+        request.bit_depth = depth;
+        ++request.session;
+        hw.prefilled = false;
+        playback.service(now++, request);
+        assert(!hw.amp && hw.muted);
+        for (unsigned i = 0; i < 60; ++i)
+            playback.service(now++, request);
+        assert(!hw.amp && hw.muted && hw.running_rate == 48000);
+        hw.prefilled = true;
+        for (unsigned i = 0; i < 40; ++i)
+            playback.service(now++, request);
+        assert(hw.amp && !hw.muted && !hw.bias_commands && hw.events.size() == 5);
+    }
+}
+
 void late_pcm_test()
 {
     Volume volume(120);
@@ -292,6 +318,7 @@ void console_shutdown_test()
 void test_playback()
 {
     playback_test();
+    depth_change_test();
     late_pcm_test();
     amp_interlock_test();
     lock_capture_test();

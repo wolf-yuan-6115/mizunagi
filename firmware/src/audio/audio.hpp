@@ -35,7 +35,10 @@ struct Rate {
 
     constexpr unsigned block_frames() const { return (hz + 999) / 1000; }
     constexpr unsigned target_frames() const { return 2 * block_frames(); }
-    constexpr unsigned packet_bytes() const { return ((hz + 7999) / 8000 + 1) * 8; }
+    constexpr unsigned packet_bytes(unsigned sample_bytes = 4) const
+    {
+        return ((hz + 7999) / 8000 + 1) * 2 * sample_bytes;
+    }
 };
 
 inline constexpr std::array rates{

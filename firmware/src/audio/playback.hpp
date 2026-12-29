@@ -52,6 +52,7 @@ struct PlaybackRequest {
     std::uint32_t stop_sequence{}; // detach, reset, suspend, jack or hardware fault
     std::uint32_t interlock{};
     bool plug_confirmed{};
+    std::uint8_t bit_depth{};
 };
 
 class Playback {
@@ -98,6 +99,7 @@ private:
     std::uint32_t fault_count_{};
     const char* fault_reason_{};
     std::uint8_t applied_attenuation_{startup_attenuation};
+    std::uint8_t bit_depth_{};
     bool off_guard_{};
     bool bias_ramping_{};
     bool session_blocked_{};

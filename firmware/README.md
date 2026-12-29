@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # Mizunagi firmware
 
-Firmware for the Mizunagi USB Audio Class 2 headphone DAC. It plays 32-bit stereo PCM from 44.1 to 384 kHz over high-speed USB. At full speed the device enumerates, but audio stays off.
+Firmware for the Mizunagi USB Audio Class 2 headphone DAC. It plays 16-bit, packed 24-bit, and 32-bit stereo PCM from 44.1 to 384 kHz over high-speed USB. At full speed the device enumerates, but audio stays off.
 
 **Hardware qualification is pending.** The default build is for bench use, with the headphone amp enabled and output up to 0 dB. See the [remaining checks](AGENTS.md#hardware-qualification-pending).
 
@@ -76,6 +76,20 @@ KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct
 Your user also needs access to the NXP devices `1fc9:0145` and `15a2:0073`. See the [NXP Linux USB setup](https://spsdk.readthedocs.io/en/stable/examples/_knowledge_base/installation_guide.html#usb-under-linux).
 
 To use your own flashloader or image, run `just flash /path/to/ivt_flashloader.bin /path/to/image.bin`.
+
+## USB playback formats
+
+All eight sample rates support each format. The host chooses the USB AudioStreaming alternate setting. Setting 0 closes the stream.
+
+| Setting | Stereo PCM | ALSA format | Maximum packet at 384 kHz |
+| --- | --- | --- | --- |
+| 1 | 32-bit | `S32_LE` | 392 bytes |
+| 2 | Packed 24-bit | `S24_3LE` | 294 bytes |
+| 3 | 16-bit | `S16_LE` | 196 bytes |
+
+The firmware left-aligns narrower samples in 32-bit words and fills the low bits with zeros before metering, EQ, and I²S output. A format change starts a new playback session.
+
+The app shows the USB bit depth chosen by the host, which can differ from the source file. HID diagnostic page 0 reports it at payload byte 30, or zero when the stream is closed. Older firmware returns a 30-byte payload and supports only 32-bit PCM.
 
 ## Controls and LEDs
 

@@ -43,7 +43,7 @@ const char* Playback::phase_name() const
     case State::prefill: return "waiting for PCM and bias";
     case State::amp_wait: return "amp settling";
     case State::running: return "running";
-    case State::warm_wait: return "changing sample rate";
+    case State::warm_wait: return "changing PCM format";
     case State::amp_off_guard: return "amp off guard";
     case State::bias_down: return "ramping bias down";
     case State::rail_guard: return "rail off guard";
@@ -93,6 +93,7 @@ void Playback::fault(std::uint32_t now, const char* reason)
 void Playback::restart_sai(std::uint32_t now, const PlaybackRequest& request)
 {
     rate_ = request.rate;
+    bit_depth_ = request.bit_depth;
     session_ = request.session;
     muted_ = true;
     applied_attenuation_ = volume_.startup_code();
@@ -152,12 +153,12 @@ void Playback::service(std::uint32_t now, const PlaybackRequest& request)
 
     if (state_ >= State::qualify && state_ <= State::running &&
         (request.rate != rate_ || request.session != session_)) {
-        if (request.rate == rate_) {
+        if (request.rate == rate_ && request.bit_depth == bit_depth_) {
             begin_shutdown(now);
             return;
         }
         if (!hw_.mute(true)) {
-            fault(now, "DAC mute failed during rate change");
+            fault(now, "DAC mute failed during format change");
             return;
         }
         hw_.amp_off();

@@ -49,7 +49,8 @@ void descriptor_test()
             const bool audio = high_speed != other_speed;
             assert(config[4] == (audio ? 3 : 2) + 2 * MIZUNAGI_USB_CDC);
             unsigned endpoint_count = 0;
-            bool exact_32_bit_slots = false;
+            constexpr std::array widths{0u, 4u, 3u, 2u};
+            unsigned alternates = 0, formats = 0, outputs = 0, feedbacks = 0;
             bool hid_interface = false;
             bool hid_class_descriptor = false;
             bool hid_endpoint = false;
@@ -62,13 +63,22 @@ void descriptor_test()
                 const auto length = config[offset];
                 assert(length >= 2 && offset + length <= config.size());
                 const auto descriptor = config.subspan(offset, length);
+                if (descriptor[1] == 4 && descriptor[5] == 1 && descriptor[6] == 2) {
+                    assert(descriptor[2] == uac::as_interface && descriptor[3] == alternates);
+                    assert(descriptor[4] == (alternates ? 2 : 0));
+                    ++alternates;
+                }
                 if (descriptor[1] == 5) {
                     ++endpoint_count;
                     if (descriptor[2] == uac::out_endpoint) {
                         assert(descriptor[3] == 5 && descriptor[6] == 1);
-                        assert(uac::decode(descriptor.subspan(4, 2)) == 392);
+                        ++outputs;
+                        assert(outputs == formats && outputs < widths.size());
+                        assert(uac::decode(descriptor.subspan(4, 2)) == 49 * 2 * widths[outputs]);
                     }
                     if (descriptor[2] == uac::feedback_endpoint) {
+                        ++feedbacks;
+                        assert(feedbacks == outputs);
                         assert(descriptor[3] == 0x11 && descriptor[4] == 4 && descriptor[6] == 4);
                     }
                     if (descriptor[2] == hid::in_endpoint) {
@@ -91,7 +101,10 @@ void descriptor_test()
 #endif
                 }
                 if (length == 6 && descriptor[1] == 0x24 && descriptor[2] == 2) {
-                    exact_32_bit_slots = descriptor[3] == 1 && descriptor[4] == 4 && descriptor[5] == 32;
+                    ++formats;
+                    assert(formats + 1 == alternates && formats < widths.size());
+                    assert(descriptor[3] == 1 && descriptor[4] == widths[formats]);
+                    assert(descriptor[5] == widths[formats] * 8);
                 }
                 if (descriptor[1] == 4 && descriptor[5] == 3) {
                     assert(!hid_interface && descriptor[2] == config[4] - 1 && descriptor[3] == 0);
@@ -114,7 +127,9 @@ void descriptor_test()
 #endif
                 offset += length;
             }
-            assert(endpoint_count == (audio ? 4u : 1u) + 3 * MIZUNAGI_USB_CDC && exact_32_bit_slots == audio);
+            assert(alternates == (audio ? 4u : 0u) && formats == (audio ? 3u : 0u));
+            assert(outputs == formats && feedbacks == formats);
+            assert(endpoint_count == (audio ? 8u : 1u) + 3 * MIZUNAGI_USB_CDC);
             assert(hid_interface && hid_class_descriptor && hid_endpoint);
 #if MIZUNAGI_USB_CDC
             assert(cdc_endpoints == 3 && cdc_iad && cdc_union);
@@ -136,6 +151,47 @@ void descriptor_test()
     }
     assert(uac::clock_range(0x80, range) == 14);
     assert(uac::decode(std::span{range}.subspan(2, 4)) == 384000);
+}
+
+void pcm_packet_test()
+{
+    std::array<std::uint8_t, max_packet_bytes> buffer{};
+    assert(uac::bit_depth(0) == 0);
+    assert(uac::unpack_pcm(buffer, 8, rates.back(), 0).empty());
+    assert(uac::unpack_pcm(buffer, 8, rates.back(), 4).empty());
+    constexpr std::array samples{0x80000000u, 0x7fffffffu, 0u, 0xffffffffu, 0x12345678u, 0xfedcba98u};
+    for (unsigned alt = 1; alt <= 3; ++alt) {
+        const unsigned width = 5 - alt;
+        const unsigned shift = 32 - width * 8;
+        assert(uac::bit_depth(alt) == width * 8);
+        for (const auto& rate : rates) {
+            const unsigned max_frames = (rate.hz + 7999) / 8000 + 1;
+            const unsigned limit = max_frames * 2 * width;
+            assert(uac::unpack_pcm(buffer, 0, rate, alt).empty());
+            assert(uac::unpack_pcm(buffer, limit - 1, rate, alt).empty());
+            assert(uac::unpack_pcm(buffer, limit - width, rate, alt).empty());
+            assert(uac::unpack_pcm(buffer, limit + 2 * width, rate, alt).empty());
+            for (unsigned count = 1; count <= max_frames; ++count) {
+                auto data = std::span{buffer};
+                for (unsigned i = 0; i < count * 2; ++i)
+                    uac::encode(data.subspan(i * width, width), samples[i % samples.size()] >> shift);
+                const auto packet = uac::unpack_pcm(buffer, count * 2 * width, rate, alt);
+                assert(packet.size() == count * sizeof(StereoFrame));
+                PcmRing ring;
+                assert(ring.write(packet));
+                std::array<StereoFrame, 49> frames;
+                assert(ring.read(frames) == count);
+                for (unsigned i = 0; i < count; ++i) {
+                    const auto mask = 0xffffffffu << shift;
+                    assert(std::uint32_t(frames[i].left) == (samples[2 * i % samples.size()] & mask));
+                    assert(std::uint32_t(frames[i].right) == (samples[(2 * i + 1) % samples.size()] & mask));
+                }
+                StereoPeak meter;
+                meter.add(packet);
+                assert(meter.sample(true) == 0x80000000u);
+            }
+        }
+    }
 }
 
 void hid_capability_test()
@@ -412,6 +468,7 @@ void vbus_dip_test()
 void test_usb()
 {
     descriptor_test();
+    pcm_packet_test();
     hid_capability_test();
     hid_command_test();
 #if MIZUNAGI_USB_CDC
