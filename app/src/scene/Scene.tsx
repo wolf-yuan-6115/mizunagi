@@ -24,7 +24,8 @@ import type { Mizunagi, Snapshot } from '../device/device'
 import { Cable } from './Cable'
 import { Case } from './Case'
 import { FOV, Framing, type View } from './Framing'
-import { Key } from './Key'
+import { Key, Keys } from './Key'
+import { KEYS } from './keys'
 import { Spectrum } from './Spectrum'
 
 const DESK = -4.4
@@ -85,19 +86,24 @@ export function Scene({ mizunagi, snapshot, view, focused, onView, selected, onS
         <Cable kind="jack" connected={open && (playback?.plugged ?? false)} />
       </Suspense>
       {open && (
-        <Key
-          label="EQ"
-          position={[0, DESK, 42]}
-          focused={focused === 'eq'}
-          pressed={view === 'eq'}
-          onPress={() => onView(view === 'eq' ? 'overview' : 'eq')}
-        />
+        <Keys position={[0, DESK, 42]}>
+          {KEYS.map((key) => (
+            <Key
+              key={key.view}
+              {...key}
+              focused={focused === key.view}
+              pressed={view === key.view}
+              onPress={() => onView(view === key.view ? 'overview' : key.view)}
+            />
+          ))}
+        </Keys>
       )}
       {open && profile && (
         // Lies on the desk and runs away from the rear edge of the case.
         <group position={[0, DESK + 0.1, -42]} rotation-x={-Math.PI / 2}>
           <Spectrum
             mizunagi={mizunagi}
+            shown={view !== 'status'}
             editing={view === 'eq'}
             profile={profile}
             rate={playback?.rate || 48000}

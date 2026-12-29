@@ -20,12 +20,15 @@
 import { response } from './eq'
 import {
   BANDS,
+  COUNTERS,
+  type Counters,
   decodeBand,
   encodeBand,
   FEATURE,
   FILTER,
   FLAT_BAND,
   Op,
+  Page,
   PROFILES,
   type Profile,
   SPECTRUM,
@@ -58,9 +61,14 @@ export class FakeDevice extends EventTarget {
   streaming = true
   muted = false
   attenuation = 37
+  session = 1
+  temperature = 47.3
+  counters = { ...Object.fromEntries(COUNTERS.map((name) => [name, 0])), powerEdges: 1, resets: 2 } as Counters
   /** Number of requests to answer with each status before handling them. */
   reject = new Map<number, number>()
   handled: number[] = []
+  /** Diagnostic pages read so far. */
+  pages: number[] = []
 
   #reply = new Uint8Array(64)
   #cache = new Map<number, { request: string; reply: Uint8Array<ArrayBuffer> }>()
@@ -138,6 +146,10 @@ export class FakeDevice extends EventTarget {
         bytes.set(new TextEncoder().encode('Mizunagi simulated board\0'), 12)
         return ok(37)
       case Op.diagnostic:
+        this.pages.push(page)
+        out.setUint32(0, this.session, true)
+        if (page !== Page.playback) return this.#diagnostic(page, out, ok, fail)
+        out.setBigUint64(4, BigInt(Math.round(performance.now())), true)
         out.setUint32(12, RATE, true)
         bytes[16] = 0b101011 | (Number(this.streaming) << 4)
         bytes[28] = Number(this.muted)
@@ -198,6 +210,37 @@ export class FakeDevice extends EventTarget {
         }
         this.#renewed = performance.now()
         return this.#answer(request, Status.ok, bytes.subarray(0, 4), this.#owner)
+      default:
+        return fail(Status.unsupported)
+    }
+  }
+
+  #diagnostic(page: number, out: DataView, ok: (length: number) => Uint8Array<ArrayBuffer>, fail: (status: number) => Uint8Array<ArrayBuffer>) {
+    switch (page) {
+      case Page.counters:
+        COUNTERS.forEach((name, i) => out.setUint32(i * 4, this.counters[name], true))
+        return ok(48)
+      case Page.timing:
+        out.setUint16(4, this.streaming ? 960 + 96 * Math.random() : 0, true)
+        out.setUint16(6, 2048, true)
+        out.setUint32(28, 1840, true)
+        out.setUint32(32, 61_200, true)
+        out.setUint16(36, 5216, true)
+        return ok(38)
+      case Page.temperature:
+        out.setInt16(4, Math.round(this.temperature * 10), true)
+        return ok(6)
+      case Page.dac:
+      case Page.lock:
+        if (!this.streaming) return fail(Status.unavailable)
+        if (page === Page.dac) {
+          out.setUint8(5, 4)
+          out.setUint8(6, 'V'.charCodeAt(0))
+          return ok(7)
+        }
+        out.setUint8(4, 1)
+        out.setUint32(5, RATE + 3, true)
+        return ok(9)
       default:
         return fail(Status.unsupported)
     }

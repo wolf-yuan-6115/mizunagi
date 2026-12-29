@@ -21,9 +21,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Mizunagi } from './device/device'
 import type { Playback } from './device/protocol'
 import type { View } from './scene/Framing'
+import { KEYS } from './scene/keys'
 import { Scene } from './scene/Scene'
 import { formatDb, formatRate } from './ui/format'
 import { Panel } from './ui/Panel'
+import { Status } from './ui/Status'
 
 export function App({ mizunagi }: { mizunagi: Mizunagi }) {
   const snapshot = useSyncExternalStore(mizunagi.subscribe, mizunagi.snapshot)
@@ -32,29 +34,30 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
   const [selected, setSelected] = useState<number | null>(null)
   const [saves, setSaves] = useState(0)
   const back = useRef<HTMLButtonElement>(null)
-  const enter = useRef<HTMLButtonElement>(null)
+  const enter = useRef<Partial<Record<View, HTMLButtonElement | null>>>({})
   const previous = useRef<View>('closed')
   const { phase, playback, notice } = snapshot
   const open = phase === 'open'
   const view = open ? wanted : 'closed'
+  const inside = view === 'eq' || view === 'status'
 
   useEffect(() => {
-    if (view !== 'eq') return
+    if (!inside) return
     const leave = (event: KeyboardEvent) => {
       // Escape closes a menu or dialog first.
       if (event.key === 'Escape' && !document.querySelector(':popover-open, dialog[open]')) setView('overview')
     }
     window.addEventListener('keydown', leave)
     return () => window.removeEventListener('keydown', leave)
-  }, [view])
+  }, [inside])
 
   // The control that switched the view is gone, so hand focus to its counterpart.
   useEffect(() => {
     setFocused(null)
-    const moved = previous.current !== 'closed'
+    const from = previous.current
     previous.current = view
     const lost = document.activeElement === document.body || document.activeElement?.closest('.panel')
-    if (moved && lost) (view === 'eq' ? back : enter).current?.focus()
+    if (from !== 'closed' && lost) (view === 'overview' ? enter.current[from] : back.current)?.focus()
   }, [view])
 
   return (
@@ -62,7 +65,7 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
       <header>
         <h1>Mizunagi</h1>
         {!open && <a href="https://gitlab.com/wolf-yuan/mizunagi">Source code</a>}
-        {view === 'eq' && (
+        {inside && (
           <button ref={back} className="icon" aria-label="Back" onClick={() => setView('overview')}>
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path d="M10 3 5 8l5 5" />
@@ -70,18 +73,22 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
           </button>
         )}
       </header>
-      {view === 'overview' && (
-        // Keyboard and screen reader access to the key on the desk, which lights up on focus.
-        <button
-          ref={enter}
-          className="sr-only"
-          onClick={() => setView('eq')}
-          onFocus={(event) => event.currentTarget.matches(':focus-visible') && setFocused('eq')}
-          onBlur={() => setFocused(null)}
-        >
-          EQ
-        </button>
-      )}
+      {view === 'overview' &&
+        // Keyboard and screen reader access to the keys on the desk, which light up on focus.
+        KEYS.map((key) => (
+          <button
+            key={key.view}
+            ref={(button) => {
+              enter.current[key.view] = button
+            }}
+            className="sr-only"
+            onClick={() => setView(key.view)}
+            onFocus={(event) => event.currentTarget.matches(':focus-visible') && setFocused(key.view)}
+            onBlur={() => setFocused(null)}
+          >
+            {key.label}
+          </button>
+        ))}
       <div className="stage" role="img" aria-label="Mizunagi with its LED meter and live spectrum">
         <Scene
           mizunagi={mizunagi}
@@ -106,6 +113,7 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
           onSaved={() => setSaves((count) => count + 1)}
         />
       )}
+      {open && <Status active={view === 'status'} mizunagi={mizunagi} snapshot={snapshot} />}
       {!open && (
         <div className="connect">
           {mizunagi.supported ? (

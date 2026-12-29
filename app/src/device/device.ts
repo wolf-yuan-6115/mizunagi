@@ -20,10 +20,17 @@
 import {
   BANDS,
   type Band,
+  type Counters,
   decodeBand,
+  decodeCounters,
+  decodeDac,
   decodeEqState,
+  decodeLock,
   decodePlayback,
   decodeReply,
+  decodeRun,
+  decodeTemperature,
+  decodeTiming,
   encodeBand,
   encodePreamp,
   encodeRequest,
@@ -33,10 +40,12 @@ import {
   legal,
   MeterDecoder,
   Op,
+  Page,
   type Playback,
   type Profile,
   type Reply,
   Status,
+  type Timing,
   versioned,
 } from './protocol'
 
@@ -47,8 +56,20 @@ export interface Snapshot {
   playback: Playback | null
   eq: EqState | null
   profile: Profile | null
+  /** Read only while someone watches it. */
+  diagnostics: Diagnostics | null
   saving: boolean
   spectrumSource: Source
+}
+
+export interface Diagnostics {
+  uptime: number
+  counters: Counters
+  timing: Timing
+  temperature: number | null
+  dac: string | null
+  /** Sample rate measured by the DAC, or null when it is not locked or nothing plays. */
+  measuredRate: number | null
 }
 
 export type Source = 'before' | 'after'
@@ -66,12 +87,14 @@ const CLOSED: Snapshot = {
   playback: null,
   eq: null,
   profile: null,
+  diagnostics: null,
   saving: false,
   spectrumSource: 'after',
 }
 
 const TICK_MS = 250
 const PING_MS = 500
+const SLOW_MS = 2000
 const REPLY_TIMEOUT_MS = 500
 const METERS = 0b11
 const PREAMP = 0
@@ -106,6 +129,11 @@ export class Mizunagi {
   #meters = new MeterDecoder()
   #timer: ReturnType<typeof setTimeout> | undefined
   #failures = 0
+
+  #watching = false
+  #slowAt = -Infinity
+  /** Playback session whose DAC has been read. */
+  #dacSession: number | null = null
 
   /** Latest unsent value per band, with the preamp at key 0. */
   #edits = new Map<number, Uint8Array>()
@@ -232,6 +260,7 @@ export class Mizunagi {
     const { payload } = await this.#command(Op.diagnostic)
     const playback = decodePlayback(payload)
     if (JSON.stringify(playback) !== JSON.stringify(this.#snapshot.playback)) this.#set({ playback })
+    return decodeRun(payload)
   }
 
   async #readEqState() {
@@ -261,7 +290,7 @@ export class Mizunagi {
     const device = this.#device
     if (!device) return
     try {
-      await this.#readPlayback()
+      const run = await this.#readPlayback()
       if (!this.#flushing && !this.#snapshot.saving) {
         const eq = await this.#readEqState()
         // Another client can edit the same device.
@@ -269,6 +298,7 @@ export class Mizunagi {
         else if (!this.#flushing && JSON.stringify(eq) !== JSON.stringify(this.#snapshot.eq)) this.#set({ eq })
       }
       await this.#renewMeters()
+      if (this.#watching && !this.#hidden) await this.#readDiagnostics(run)
       this.#failures = 0
     } catch {
       if (this.#device !== device) return
@@ -280,6 +310,47 @@ export class Mizunagi {
     if (this.#device !== device) return
     clearTimeout(this.#timer)
     this.#timer = setTimeout(() => void this.#tick(), TICK_MS)
+  }
+
+  /** Starts or stops reading the diagnostics. */
+  watch(watching: boolean) {
+    this.#watching = watching
+    if (!watching) return
+    this.#slowAt = -Infinity
+    this.#dacSession = null
+    this.#set({ diagnostics: null })
+  }
+
+  async #readDiagnostics({ session, uptime }: ReturnType<typeof decodeRun>) {
+    const page = async (number: number) => (await this.#command(Op.diagnostic, undefined, number)).payload
+    /** Null when the device has no answer right now. */
+    const maybe = async <T>(number: number, decode: (payload: DataView) => T) => {
+      try {
+        return decode(await page(number))
+      } catch (error) {
+        if (error instanceof StatusError) return null
+        throw error
+      }
+    }
+    const counters = decodeCounters(await page(Page.counters))
+    const timing = decodeTiming(await page(Page.timing))
+    let { temperature = null, dac = null, measuredRate = null } = this.#snapshot.diagnostics ?? {}
+
+    const { streaming } = this.#snapshot.playback!
+    if (!streaming || this.#dacSession !== session) measuredRate = null
+    if (performance.now() - this.#slowAt >= SLOW_MS) {
+      this.#slowAt = performance.now()
+      temperature = await maybe(Page.temperature, decodeTemperature)
+      // The firmware stops playback when it cannot read the DAC. Do not poll it, and stop after one answer per session.
+      if (streaming && this.#dacSession !== session) {
+        dac = await maybe(Page.dac, decodeDac)
+        if (dac) measuredRate = await maybe(Page.lock, decodeLock)
+        if (measuredRate) this.#dacSession = session
+      }
+    }
+    if (this.#watching && this.#device) {
+      this.#set({ diagnostics: { uptime, counters, timing, temperature, dac, measuredRate } })
+    }
   }
 
   async #renewMeters() {

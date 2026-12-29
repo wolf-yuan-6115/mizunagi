@@ -193,7 +193,7 @@ h1 {
   top: var(--pad);
 }
 
-.eq .notice {
+:is(.eq, .status) .notice {
   bottom: auto;
   top: var(--pad);
   left: calc((100% - var(--panel)) / 2);
@@ -649,6 +649,71 @@ h1 {
   justify-self: end;
 }
 
+/* The USB cable runs behind the values and fades out before them. */
+.status-panel {
+  background: linear-gradient(90deg, transparent, var(--desk) 48px);
+  box-sizing: content-box;
+  padding-left: 72px;
+}
+
+/* Values only, so nothing here looks like a control. */
+.status-values {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+
+  h2 {
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+
+  dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 3px 0;
+  }
+
+  dt {
+    flex: none;
+    color: var(--muted);
+  }
+
+  dd {
+    min-width: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  /* How much a count rose since the panel opened. */
+  em {
+    color: var(--warn);
+    white-space: pre;
+    font-style: normal;
+  }
+
+  meter {
+    width: 84px;
+    height: 6px;
+    margin-right: 1ch;
+    vertical-align: middle;
+
+    &::-webkit-meter-inner-element,
+    &::-webkit-meter-bar {
+      height: 6px;
+      border: 0;
+      border-radius: 3px;
+      background: var(--groove);
+    }
+
+    &::-webkit-meter-optimum-value {
+      border-radius: 3px;
+      background: var(--shell);
+    }
+  }
+}
+
 /* Reads out the puck under the pointer. */
 .tag {
   display: flex;
@@ -773,7 +838,7 @@ dialog {
     --pad: 16px;
   }
 
-  main.eq {
+  main:is(.eq, .status) {
     display: grid;
     grid-template-rows: minmax(320px, 52dvh) auto auto;
     align-content: start;
@@ -781,21 +846,26 @@ dialog {
     min-height: 100dvh;
   }
 
-  .eq .stage,
-  .eq .readout,
-  .eq .panel {
+  :is(.eq, .status) .stage,
+  :is(.eq, .status) .readout,
+  :is(.eq, .status) .panel {
     position: relative;
     inset: auto;
   }
 
-  .eq .readout {
+  :is(.eq, .status) .readout {
     padding: 0 var(--pad) 16px;
   }
 
-  .eq .panel {
+  :is(.eq, .status) .panel {
     width: auto;
     padding: 0 var(--pad) var(--pad);
     overflow: visible;
+  }
+
+  .status-panel {
+    box-sizing: border-box;
+    background: none;
   }
 
   .profiles,
@@ -826,7 +896,7 @@ dialog {
     transition: none;
   }
 
-  .eq .notice {
+  :is(.eq, .status) .notice {
     top: 48px;
     left: 50%;
     max-width: calc(100% - 2 * var(--pad));

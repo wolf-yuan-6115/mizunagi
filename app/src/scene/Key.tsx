@@ -19,14 +19,14 @@
 
 import { useCursor } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useRef, useState } from 'react'
+import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { ExtrudeGeometry, type Group, Shape } from 'three'
 import { WIDE } from './Framing'
 import { ACCENT } from './graph'
 import { Label } from './Label'
 import { approach } from './motion'
 
-const WIDTH = 15
+const EM = 4.6
 const DEPTH = 8
 const RIM = 0.9
 
@@ -51,14 +51,23 @@ function slab(width: number, depth: number, height: number, corner: number, beve
     .rotateX(-Math.PI / 2)
 }
 
-const groove = slab(WIDTH + 2 * RIM, DEPTH + 2 * RIM, 0.8, 2.6, 0.2)
-const tile = slab(WIDTH, DEPTH, 1.4, 1.8, 0.35)
 const TOP = 1.4
 
+/** Holds the tiles and enlarges them on small screens. */
+export function Keys({ position, children }: { position: [number, number, number]; children: ReactNode }) {
+  const narrow = useThree((state) => state.size.width < WIDE)
+  return (
+    <group position={position} scale={narrow ? 1.6 : 1}>
+      {children}
+    </group>
+  )
+}
+
 /** A tile in a groove, like the choices in the panel. It lies on the desk and switches views. `focused` mirrors its button in the page. */
-export function Key({ label, position, focused, pressed, onPress }: {
+export function Key({ label, x, width, focused, pressed, onPress }: {
   label: string
-  position: [number, number, number]
+  x: number
+  width: number
   focused: boolean
   pressed: boolean
   onPress: () => void
@@ -66,7 +75,10 @@ export function Key({ label, position, focused, pressed, onPress }: {
   const [hovered, setHovered] = useState(false)
   const [held, setHeld] = useState(false)
   const cap = useRef<Group>(null)
-  const narrow = useThree((state) => state.size.width < WIDE)
+  const [groove, tile] = useMemo(
+    () => [slab(width + 2 * RIM, DEPTH + 2 * RIM, 0.8, 2.6, 0.2), slab(width, DEPTH, 1.4, 1.8, 0.35)],
+    [width],
+  )
   useCursor(hovered)
 
   const lit = hovered || focused || pressed
@@ -77,7 +89,7 @@ export function Key({ label, position, focused, pressed, onPress }: {
   })
 
   return (
-    <group position={position} scale={narrow ? 1.6 : 1}>
+    <group position-x={x}>
       <mesh geometry={groove} castShadow receiveShadow>
         <meshStandardMaterial color="#1b1c1e" roughness={0.8} />
       </mesh>
@@ -86,7 +98,7 @@ export function Key({ label, position, focused, pressed, onPress }: {
           <meshStandardMaterial color={pressed ? '#cbc8c2' : lit ? '#5b5c60' : '#45464a'} roughness={0.7} />
         </mesh>
         <group position-y={TOP} rotation-x={-Math.PI / 2}>
-          <Label text={label} height={4.6} x={0} y={0} color={pressed ? '#252628' : focused ? ACCENT : '#e4e2dc'} />
+          <Label text={label} height={EM} x={0} y={0} color={pressed ? '#252628' : focused ? ACCENT : '#e4e2dc'} />
         </group>
       </group>
       {/* Stays still and is larger than the tile, so it is easy to hit. */}
@@ -102,7 +114,7 @@ export function Key({ label, position, focused, pressed, onPress }: {
           setHeld(false)
         }}
       >
-        <planeGeometry args={[WIDTH + 5, DEPTH + 8]} />
+        <planeGeometry args={[width + 4, DEPTH + 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
     </group>

@@ -41,9 +41,9 @@ The build writes the firmware image to `firmware/build/firmware/mizunagi.bin`. T
 
 ## [`app/`](app/)
 
-![The Mizunagi app with the device, its live spectrum and the EQ tile](assets/mizunagi-app.jpg)
+![The Mizunagi app with the device, its live spectrum and the EQ and status tiles](assets/mizunagi-app.jpg)
 
-A web app that shows the device in 3D with its LED meter and live spectrum, and edits the EQ over WebHID. It needs Chrome or Edge. See the [app README](app/README.md) to run it.
+A web app that shows the device in 3D with its LED meter and live spectrum, edits the EQ and shows diagnostics over WebHID. It needs Chrome or Edge. See the [app README](app/README.md) to run it.
 
 ## Licenses
 

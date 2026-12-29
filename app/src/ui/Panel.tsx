@@ -182,7 +182,7 @@ function Profiles({ mizunagi, snapshot, onSave, onSwitch }: {
   onSave: () => Promise<boolean>
   onSwitch: () => void
 }) {
-  const { eq, profile, saving, spectrumSource, build } = snapshot
+  const { eq, profile, saving, spectrumSource } = snapshot
   const dialog = useRef<HTMLDialogElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const importing = useRef<HTMLDialogElement>(null)
@@ -266,10 +266,6 @@ function Profiles({ mizunagi, snapshot, onSave, onSwitch }: {
             <button onClick={() => show(exporting)}>Export</button>
           </div>
         </fieldset>
-        <dl>
-          <dt>Firmware</dt>
-          <dd>{build}</dd>
-        </dl>
       </div>
 
       <ImportDialog

@@ -41,6 +41,9 @@ export const Op = {
   release: 0x23,
 } as const
 
+/** Pages of the diagnostic command. 6 and 7 hold a DAC register dump. */
+export const Page = { playback: 0, counters: 1, timing: 2, temperature: 3, dac: 4, lock: 5 } as const
+
 export const Status = {
   ok: 0,
   pending: 1,
@@ -102,6 +105,34 @@ export interface Playback {
   muted: boolean
   /** Attenuation in 0.5 dB steps. */
   attenuation: number
+}
+
+/** Event counts since power-on, in the order of diagnostic page 1. */
+export const COUNTERS = [
+  'packets',
+  'badPackets',
+  'overruns',
+  'underruns',
+  'faults',
+  'transferErrors',
+  'powerEdges',
+  'powerDips',
+  'powerLosses',
+  'resets',
+  'resumes',
+  'ledErrors',
+] as const
+export type Counters = Record<(typeof COUNTERS)[number], number>
+
+export interface Timing {
+  /** Frames waiting in the buffer, and its size. */
+  queued: number
+  capacity: number
+  /** Longest times in CPU cycles since playback started. */
+  rearm: number
+  refill: number
+  /** Stack bytes never used since power-on. */
+  stack: number
 }
 
 export const FLAT_BAND: Band = { type: 'peak', enabled: false, hz: 1000, q: 1, gain: 0 }
@@ -214,6 +245,32 @@ export function decodePlayback(p: DataView): Playback {
     attenuation: p.getUint8(29),
   }
 }
+
+/** Playback session and uptime in seconds, from the same page as `decodePlayback`. */
+export const decodeRun = (p: DataView) => ({
+  session: p.getUint32(0, true),
+  uptime: Number(p.getBigUint64(4, true)) / 1000,
+})
+
+export const decodeCounters = (p: DataView) =>
+  Object.fromEntries(COUNTERS.map((name, i) => [name, p.getUint32(i * 4, true)])) as Counters
+
+export const decodeTiming = (p: DataView): Timing => ({
+  queued: p.getUint16(4, true),
+  capacity: p.getUint16(6, true),
+  rearm: p.getUint32(28, true),
+  refill: p.getUint32(32, true),
+  stack: p.getUint16(36, true),
+})
+
+/** MCU die temperature in °C. */
+export const decodeTemperature = (p: DataView) => p.getInt16(4, true) / 10
+
+export const decodeDac = (p: DataView) =>
+  `${p.getUint8(5) === 4 ? 'ES9018K2M' : 'Unknown'} ${String.fromCharCode(p.getUint8(6))}`
+
+/** Sample rate that the DAC measures in Hz, or null while it is not locked. */
+export const decodeLock = (p: DataView) => (p.getUint8(4) ? p.getUint32(5, true) : null)
 
 /** Builds complete meter frames from input reports. `data` excludes the report ID. */
 export class MeterDecoder {

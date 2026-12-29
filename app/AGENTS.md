@@ -49,7 +49,8 @@ Use a single Conventional Commit subject such as `feat: add USB audio feedback`.
 | `src/device/fake.ts` | Simulated board for the tests and `?fake`. |
 | `src/scene/` | The 3D scene. Units are mm and match the case. CAD X, Y, Z map to scene X, −Z, Y. |
 | `src/scene/Pucks.tsx`, `water.ts` | The EQ pucks and their tray, and the ripples on the curve. |
-| `src/ui/` | The EQ panel. |
+| `src/scene/keys.ts` | The tiles in front of the case. Each one opens a view. |
+| `src/ui/` | The EQ and status panels. |
 
 ## Device protocol
 
@@ -61,6 +62,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Each EQ write carries the settings version and returns the new one. On `STALE`, read the version again. On `BUSY`, wait for the filter fade to finish and retry.
 - Meters need a ping every 500 ms and stop after 1,500 ms without one. Subscribe again after `EXPIRED`. Release them while the page is hidden.
 - Both parts of a spectrum frame must match in source, owner, sequence and timestamp. Never draw half a frame.
+- Read diagnostic pages 1 to 5 only while the status view is open. A failed DAC read stops playback in the firmware, so do not poll pages 4 and 5. Read them until they answer once per playback session.
 - Never send Feature report `0x01`. It reboots the board or enters the ROM downloader.
 - Volume, mute, sample rate and LED mode cannot be set over HID. Do not add controls for them until the firmware supports it.
 - Never save a profile without a user action.
@@ -78,6 +80,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Keep EQ curves, pucks and controls in the EQ view, which looks straight down so the graph is flat.
 - Let the scene show state. The USB cable appears when the device is connected, and the headphone plug when the jack reports one. Do not add text that explains the interface.
 - Show only values read from the device.
+- The status view shows values and has no controls. A count that rises while it is open shows the increase in the warning color.
 - Prefer native elements such as `<dialog>`, `popover` and range inputs over new dependencies.
 - Give every puck and tile in the scene an equivalent control in the panel, so that the keyboard reaches it.
 - Keep meter data out of React state. Read `mizunagi.live` in `useFrame`.
@@ -89,4 +92,5 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Compare the LED bar in the app with the device in VU mode during playback, on volume changes, while muted and with the sink closed.
 - Confirm that dragging a band during playback has no audible dropouts and that the device settles on the last value.
 - Save a profile and a power-on profile, power-cycle the device and confirm both.
+- Open the status view during playback at each sample rate. Confirm that audio has no dropouts, and compare the values with the `temp` and other diagnostic commands on the console.
 - Run the meters for 30 minutes at 384 kHz while editing. Check the drop counters in the EQ state.

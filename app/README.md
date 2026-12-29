@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # Mizunagi app
 
-A web app for Mizunagi. It shows the device in 3D with its LED meter and live spectrum. Press the EQ tile in front of the device to edit the filters over WebHID.
+A web app for Mizunagi. It shows the device in 3D with its LED meter and live spectrum. Press a tile in front of the device to edit the filters or see its status over WebHID.
 
 ## Use the EQ
 
@@ -33,6 +33,10 @@ The device has ten filters, and each one is a puck. The panel has the same contr
 | Double-click a puck | Turns the band off or on |
 | Drag a puck off the graph | Removes the band |
 | Double-click the graph | Adds a band there |
+
+## Check the status
+
+The Status tile shows the audio buffer, the sample rate that the DAC measures, error counts, the MCU temperature and more. Counts start at power-on. A number such as `+3` is the increase since you opened the view.
 
 ## Run it
 

@@ -27,7 +27,7 @@ export const WIDE = 860 // Keep in sync with app.css
 const PANEL = 340
 const PACE = 7 // The camera settles in about a second.
 
-export type View = 'closed' | 'overview' | 'eq'
+export type View = 'closed' | 'overview' | 'eq' | 'status'
 
 /** Camera direction in degrees, the point it looks at, and the area to fit in mm. */
 const POSES = {
@@ -38,6 +38,9 @@ const POSES = {
   // Straight down on the graph, with the LED bar still in view.
   eq: { polar: 0.5, azimuth: 0, x: -4, z: -74, width: 234, height: 174, panel: PANEL },
   // Narrow screens have the pucks above the graph and the panel below the scene.
+  // Closer to the device, from the same side as the overview.
+  status: { polar: 42, azimuth: -22, x: -8, z: 2, width: 156, height: 128, panel: PANEL },
+  statusNarrow: { polar: 38, azimuth: -14, x: 0, z: 4, width: 124, height: 116, panel: 0 },
   eqNarrow: { polar: 0.5, azimuth: 0, x: -4, z: -84, width: 238, height: 204, panel: 0 },
 }
 type Pose = (typeof POSES)['eq']

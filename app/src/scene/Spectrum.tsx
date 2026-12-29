@@ -123,8 +123,10 @@ const fragmentShader = /* glsl */ `
   }
 `
 
-export function Spectrum({ mizunagi, editing, profile, rate, selected, focused, onSelect, saves }: {
+export function Spectrum({ mizunagi, shown, editing, profile, rate, selected, focused, onSelect, saves }: {
   mizunagi: Mizunagi
+  /** Runs out from the device, or back into it. */
+  shown: boolean
   /** Shows the EQ curve and its pucks. */
   editing: boolean
   profile: Profile
@@ -197,7 +199,7 @@ export function Spectrum({ mizunagi, editing, profile, rate, selected, focused, 
         ;((mesh as Mesh).material as Material).opacity = showCurve.value * LABEL_OPACITY
       }
     }
-    reveal.value = approach(reveal.value, 1, 3.5, delta)
+    reveal.value = approach(reveal.value, Number(shown), shown ? 3.5 : 7, delta)
     ;(rings.value as Vector4[]).forEach((ring, i) => {
       const { x, y, age, reach } = water.rings[i] ?? { x: 0, y: 0, age: -1, reach: 1 }
       ring.set(x, y, age, reach)

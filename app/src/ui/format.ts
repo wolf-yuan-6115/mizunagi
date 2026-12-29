@@ -30,5 +30,15 @@ export const formatDb = (db: number) => (db === 0 ? '0 dB' : `\u2212${Math.abs(d
 
 export const formatRate = (hz: number) => `${hz / 1000} kHz`
 
+export const formatCount = (n: number) => n.toLocaleString('en-US')
+
+export function formatDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 1) return `${Math.floor(seconds)} s`
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} d ${hours % 24} h`
+}
+
 export const formatHz = (hz: number) =>
   hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 10000 ? 2 : 1).replace(/\.?0+$/, '')} kHz`

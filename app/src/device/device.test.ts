@@ -20,7 +20,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Mizunagi } from './device'
 import { type FakeHid, fakeHid } from './fake'
-import { FLAT_BAND, Op, SPECTRUM_BANDS, Status } from './protocol'
+import { FLAT_BAND, Op, Page, SPECTRUM_BANDS, Status } from './protocol'
 
 let hid: HID & FakeHid
 let mizunagi: Mizunagi
@@ -107,6 +107,49 @@ describe('meters', () => {
     board().streaming = false
     await settle(500)
     expect(mizunagi.live).toEqual({ peak: 0, spectrum: null })
+  })
+})
+
+describe('diagnostics', () => {
+  const pages = () => board().pages.filter((page) => page !== Page.playback)
+
+  it('reads them only while someone watches', async () => {
+    await settle(1000)
+    expect(pages()).toEqual([])
+    mizunagi.watch(true)
+    board().counters.underruns = 3
+    board().temperature = -4.5
+    await settle(500)
+    expect(snapshot().diagnostics).toMatchObject({
+      counters: { underruns: 3, overruns: 0, resets: 2 },
+      timing: { capacity: 2048, refill: 61200, stack: 5216 },
+      temperature: -4.5,
+      dac: 'ES9018K2M V',
+      measuredRate: 384003,
+    })
+    mizunagi.watch(false)
+    await settle(500)
+    board().pages = []
+    await settle(1000)
+    expect(pages()).toEqual([])
+  })
+
+  it('reads the DAC once per playback session', async () => {
+    mizunagi.watch(true)
+    await settle(10_000)
+    expect(pages().filter((page) => page === Page.lock)).toHaveLength(1)
+    expect(pages().filter((page) => page === Page.temperature).length).toBeGreaterThan(3)
+    board().session++
+    await settle(3000)
+    expect(pages().filter((page) => page === Page.lock)).toHaveLength(2)
+  })
+
+  it('has no measured rate while nothing plays', async () => {
+    board().streaming = false
+    mizunagi.watch(true)
+    await settle(3000)
+    expect(snapshot()).toMatchObject({ phase: 'open', diagnostics: { dac: null, measuredRate: null, temperature: 47.3 } })
+    expect(pages()).not.toContain(Page.lock)
   })
 })
 
