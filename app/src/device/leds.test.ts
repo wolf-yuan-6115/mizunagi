@@ -21,7 +21,7 @@ import { expect, it } from 'vitest'
 import { blink, LedBar, meterPercent, volumePercent } from './leds'
 import type { Playback } from './protocol'
 
-const playing: Playback = { rate: 48000, highSpeed: true, streaming: true, plugged: true, muted: false, attenuation: 40 }
+const playing: Playback = { rate: 48000, bitDepth: 32, highSpeed: true, streaming: true, plugged: true, muted: false, attenuation: 40 }
 const lit = (leds: ReturnType<LedBar['update']>) => leds.filter((led) => led.some((channel) => channel > 0)).length
 
 it('uses the cubic scale from the firmware', () => {

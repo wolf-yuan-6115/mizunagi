@@ -19,7 +19,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Mizunagi } from './device/device'
-import { BIT_DEPTH, type Playback } from './device/protocol'
+import type { Playback } from './device/protocol'
 import type { View } from './scene/Framing'
 import { KEYS } from './scene/keys'
 import { Scene } from './scene/Scene'
@@ -133,7 +133,7 @@ export function App({ mizunagi }: { mizunagi: Mizunagi }) {
 }
 
 function Readout({ playback }: { playback: Playback }) {
-  const { highSpeed, streaming, plugged, rate, muted, attenuation } = playback
+  const { highSpeed, streaming, plugged, rate, bitDepth, muted, attenuation } = playback
   const problem = !highSpeed
     ? 'Needs a USB 2.0 high-speed port'
     : !plugged
@@ -151,10 +151,10 @@ function Readout({ playback }: { playback: Playback }) {
         <dt>Sample rate</dt>
         <dd>{problem ?? formatRate(rate)}</dd>
       </div>
-      {!problem && (
+      {!problem && bitDepth && (
         <div>
           <dt>Bit depth</dt>
-          <dd>{BIT_DEPTH}-bit</dd>
+          <dd>{bitDepth}-bit</dd>
         </div>
       )}
     </dl>

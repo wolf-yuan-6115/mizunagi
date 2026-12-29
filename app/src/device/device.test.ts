@@ -75,6 +75,38 @@ describe('connection', () => {
   })
 })
 
+describe('bit depth', () => {
+  const playback = () => snapshot().playback
+
+  it('follows format changes at the same sample rate', async () => {
+    for (const bitDepth of [16, 24, 32]) {
+      board().bitDepth = bitDepth
+      board().session++
+      await settle(400)
+      expect(playback()).toMatchObject({ bitDepth, rate: 384000 })
+    }
+  })
+
+  it('is empty while nothing plays', async () => {
+    board().bitDepth = 24
+    board().streaming = false
+    await settle(400)
+    expect(playback()).toMatchObject({ bitDepth: null, streaming: false })
+    board().streaming = true
+    await settle(400)
+    expect(playback()?.bitDepth).toBe(24)
+  })
+
+  it('is 32 on firmware that does not report it', async () => {
+    board().bitDepth = null
+    await settle(400)
+    expect(playback()?.bitDepth).toBe(32)
+    board().streaming = false
+    await settle(400)
+    expect(playback()?.bitDepth).toBeNull()
+  })
+})
+
 describe('meters', () => {
   it('keeps receiving frames past the subscription timeout', async () => {
     await settle(5000)

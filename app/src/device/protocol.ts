@@ -60,8 +60,6 @@ export const Status = {
   storageBusy: 12,
 } as const
 
-/** The only PCM format in the USB descriptors. The device does not report it over HID. */
-export const BIT_DEPTH = 32
 export const PROFILES = 5
 export const BANDS = 10
 export const SPECTRUM_BANDS = 96
@@ -101,6 +99,8 @@ export interface EqState {
 
 export interface Playback {
   rate: number
+  /** Bits per sample over USB, or null while nothing plays. */
+  bitDepth: number | null
   highSpeed: boolean
   streaming: boolean
   plugged: boolean
@@ -238,10 +238,14 @@ export function decodeEqState(p: DataView): EqState {
 
 export function decodePlayback(p: DataView): Playback {
   const link = p.getUint8(16)
+  const streaming = (link & 16) !== 0
+  // Older firmware ends the page before this byte and only takes 32-bit samples.
+  const bitDepth = p.byteLength > 30 ? p.getUint8(30) : 32
   return {
     rate: p.getUint32(12, true),
+    bitDepth: streaming && bitDepth ? bitDepth : null,
     highSpeed: (link & 1) !== 0,
-    streaming: (link & 16) !== 0,
+    streaming,
     plugged: (link & 32) !== 0,
     muted: p.getUint8(28) !== 0,
     attenuation: p.getUint8(29),

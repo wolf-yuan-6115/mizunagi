@@ -61,6 +61,8 @@ export class FakeDevice extends EventTarget {
   streaming = true
   muted = false
   attenuation = 37
+  /** Null acts like older firmware, which does not report it. */
+  bitDepth: number | null = 32
   session = 1
   temperature = 47.3
   counters = { ...Object.fromEntries(COUNTERS.map((name) => [name, 0])), powerEdges: 1, resets: 2 } as Counters
@@ -154,7 +156,9 @@ export class FakeDevice extends EventTarget {
         bytes[16] = 0b101011 | (Number(this.streaming) << 4)
         bytes[28] = Number(this.muted)
         bytes[29] = this.attenuation
-        return ok(30)
+        if (this.bitDepth === null) return ok(30)
+        bytes[30] = this.streaming ? this.bitDepth : 0
+        return ok(31)
       case Op.eqState:
         bytes[4] = this.active
         bytes[5] = this.startup

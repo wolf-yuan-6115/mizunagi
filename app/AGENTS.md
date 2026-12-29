@@ -62,6 +62,7 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Each EQ write carries the settings version and returns the new one. On `STALE`, read the version again. On `BUSY`, wait for the filter fade to finish and retry.
 - Meters need a ping every 500 ms and stop after 1,500 ms without one. Subscribe again after `EXPIRED`. Release them while the page is hidden.
 - Both parts of a spectrum frame must match in source, owner, sequence and timestamp. Never draw half a frame.
+- Diagnostic page 0 ends with the USB bit depth, which is 0 while no stream is open. Older firmware leaves it out and only takes 32-bit samples.
 - Read diagnostic pages 1 to 5 only while the status view is open. A failed DAC read stops playback in the firmware, so do not poll pages 4 and 5. Read them until they answer once per playback session.
 - Never send Feature report `0x01`. It reboots the board or enters the ROM downloader.
 - Volume, mute, sample rate and LED mode cannot be set over HID. Do not add controls for them until the firmware supports it.
@@ -92,5 +93,6 @@ The firmware is the reference. Read `firmware/src/usb/protocol.hpp`, `control.cp
 - Compare the LED bar in the app with the device in VU mode during playback, on volume changes, while muted and with the sink closed.
 - Confirm that dragging a band during playback has no audible dropouts and that the device settles on the last value.
 - Save a profile and a power-on profile, power-cycle the device and confirm both.
+- Play 16, 24 and 32-bit streams at the same sample rate and confirm that the bit depth in the app follows. Check that it shows 32-bit on firmware without the field.
 - Open the status view during playback at each sample rate. Confirm that audio has no dropouts, and compare the values with the `temp` and other diagnostic commands on the console.
 - Run the meters for 30 minutes at 384 kHz while editing. Check the drop counters in the EQ state.
