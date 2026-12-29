@@ -146,7 +146,7 @@ describe('meters', () => {
   it('receives the LED frame while playing, muted and idle', async () => {
     await settle(500)
     expect(mizunagi.live.leds).toHaveLength(30)
-    expect(firstLed()).toEqual([0, 51, 22])
+    expect(firstLed()).toEqual([0, 51, 12])
     board().muted = true
     await settle(400)
     expect(firstLed()).toEqual([0, 51, 0])

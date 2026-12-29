@@ -37,7 +37,7 @@ using DisplayLink::streaming;
 using DisplayButton::none;
 using DisplayButton::mode;
 
-constexpr Rgb jade{0, 51, 22}, blue{0, 13, 51}, hot_pink{51, 0, 26};
+constexpr Rgb jade{0, 51, 12}, blue{0, 13, 51}, hot_pink{51, 0, 26};
 constexpr LedFrame aurora{jade, jade, jade, jade, jade, blue, blue, blue, hot_pink, hot_pink};
 
 void led_waveform_test()
@@ -268,7 +268,7 @@ void vu_display_test()
     frame = steady.update(1300, streaming, none, 19, false, 0x40000000u);
     assert((frame[6] == blue && frame[7] == Rgb{0, 12, 46} && frame[8] == off)); // 79%
     display.update(1900, streaming, none, 18, false, full);
-    assert((display.update(1950, streaming, none, 18, false, full)[0] == Rgb{0, 26, 11}));
+    assert((display.update(1950, streaming, none, 18, false, full)[0] == Rgb{0, 26, 6}));
     assert(display.update(2000, streaming, none, 18, false, full) == LedFrame{});
     assert(display.update(2100, streaming, none, 18, false, full)[0] == red);
     display.update(2500, streaming, none, 15, false, full); // Extend the hold.
@@ -411,7 +411,7 @@ void display_brightness_test()
     using DisplayLink::idle;
     using DisplayLink::off;
     using DisplayButton::volume;
-    constexpr Rgb green{0, 51, 0}, dim_green{0, 31, 0}, dim_jade{0, 31, 13};
+    constexpr Rgb green{0, 51, 0}, dim_green{0, 31, 0}, dim_jade{0, 31, 7};
     constexpr LedFrame black{}, white{{{51, 51, 51}}}, dim_white{{{31, 31, 31}}};
     constexpr LedFrame green_bar{green}, dim_green_bar{dim_green};
     constexpr std::uint32_t peak = 2147484;

@@ -36,7 +36,7 @@ it('uses the cubic scale from the firmware', () => {
 it('matches the Aurora palette', () => {
   const bar = new LedBar()
   const leds = bar.update(0, playing, 0)
-  const jade = [0, 51, 22]
+  const jade = [0, 51, 12]
   const blue = [0, 13, 51]
   const pink = [51, 0, 26]
   expect(leds.map((led) => led.map((channel) => Math.round(channel * 51)))).toEqual([

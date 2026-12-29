@@ -126,7 +126,7 @@ LedFrame meter(std::uint32_t peak)
         return result;
     }();
     const auto percent = std::ranges::upper_bound(thresholds, peak) - thresholds.begin();
-    constexpr Rgb jade{0, 51, 22}, blue{0, 13, 51}, hot_pink{51, 0, 26};
+    constexpr Rgb jade{0, 51, 12}, blue{0, 13, 51}, hot_pink{51, 0, 26};
     constexpr LedFrame aurora{jade, jade, jade, jade, jade, blue, blue, blue, hot_pink, hot_pink};
     return bar(percent, aurora);
 }
