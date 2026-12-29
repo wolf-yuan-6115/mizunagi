@@ -116,13 +116,15 @@ public:
     bool sending() const { return pending_.has_value(); }
     bool showing_black() const { return shown_ == LedFrame{}; }
     bool ready(std::uint32_t now, const LedFrame& frame, bool blackout = false);
-    void start(std::uint32_t now, const LedFrame& frame, LedTiming timing = LedTiming::normal);
+    bool try_start(std::uint32_t now, const LedFrame& frame, LedTiming timing = LedTiming::normal,
+                   bool audio_reload_near = false);
     bool timed_out(std::uint32_t now) const;
     void finish(std::uint32_t idle_at, bool success);
 
 private:
     std::optional<std::uint32_t> latch_until_;
     std::optional<std::uint32_t> next_update_;
+    std::optional<std::uint32_t> deferred_at_;
     std::optional<LedFrame> pending_;
     std::optional<LedFrame> shown_;
     std::uint32_t deadline_{};

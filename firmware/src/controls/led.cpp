@@ -55,6 +55,10 @@ void LedStrip::start(const LedFrame& frame, LedTiming timing)
 {
     encode_led_frame(waveform, frame, rgb_pin);
     InterruptGuard guard;
+    // Check after encoding so an intervening interrupt cannot invalidate the window.
+    if (!frames_.try_start(Board::milliseconds(), frame, timing, Board::audio_dma_near_reload())) {
+        return;
+    }
     EDMA_ResetChannel(DMA0, led_channel);
     edma_transfer_config_t transfer{};
     EDMA_PrepareTransfer(&transfer, waveform.data(), 4, const_cast<std::uint32_t*>(&GPIO1->DR_TOGGLE),
@@ -65,7 +69,6 @@ void LedStrip::start(const LedFrame& frame, LedTiming timing)
     PIT_SetTimerPeriod(PIT, kPIT_Chnl_0, static_cast<unsigned>(timing));
     PIT_ClearStatusFlags(PIT, kPIT_Chnl_0, kPIT_TimerFlag);
     __DSB();
-    frames_.start(Board::milliseconds(), frame, timing);
     EDMA_EnableChannelInterrupts(DMA0, led_channel, kEDMA_ErrorInterruptEnable);
     DMAMUX_EnableChannel(DMAMUX, led_channel);
     EDMA_EnableChannelRequest(DMA0, led_channel);

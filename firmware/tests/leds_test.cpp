@@ -64,7 +64,7 @@ void led_timing_test()
     constexpr LedFrame white{{{51, 51, 51}}}, red{{{51, 0, 0}}}, black{};
     LedFrames frames;
     assert(frames.ready(0xfffffffdu, white));
-    frames.start(0xfffffffdu, white);
+    assert(frames.try_start(0xfffffffdu, white));
     assert(!frames.timed_out(0xffffffffu));
     assert(frames.timed_out(0));
     // DMA completed before a tick and the line was driven idle just after it.
@@ -77,6 +77,36 @@ void led_timing_test()
     assert(!frames.ready(31, white)); // Retire refresh while the content stays the same.
     assert(frames.ready(0x8000001fu, red));
     assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
+}
+
+void vu_dma_window_test()
+{
+    constexpr LedFrame partial{jade}, black{};
+    LedFrames frames;
+    assert(frames.ready(1, partial));
+    assert(!frames.try_start(1, partial, LedTiming::vu, true));
+    assert(!frames.sending());
+    // A window can open within the same tick. Only send the newest level.
+    assert(frames.ready(1, aurora));
+    assert(frames.try_start(1, aurora, LedTiming::vu, false));
+    frames.finish(2, true);
+    assert(!frames.ready(18, aurora));
+    assert(frames.ready(18, partial));
+    assert(!frames.try_start(18, partial, LedTiming::vu, true));
+    assert(frames.ready(18, black, true));
+    assert(frames.try_start(18, black, LedTiming::normal, true));
+    frames.finish(19, true);
+    assert(frames.showing_black());
+    assert(!frames.ready(52, black)); // Retire the blackout refresh guard before wrap.
+
+    // A missed window must not freeze the display, even at millisecond wrap.
+    assert(frames.ready(0xffffffffu, partial));
+    assert(!frames.try_start(0xffffffffu, partial, LedTiming::vu, true));
+    assert(!frames.try_start(0, partial, LedTiming::vu, true));
+    assert(frames.try_start(1, partial, LedTiming::vu, true));
+    frames.finish(2, true);
+    assert(!frames.ready(17, aurora));
+    assert(frames.ready(18, aurora));
 }
 
 void led_data_rate_test()
@@ -109,18 +139,18 @@ void led_retry_test()
 {
     constexpr LedFrame white{{{51, 51, 51}}}, black{};
     LedFrames frames;
-    frames.start(0xfffffff0u, white);
+    assert(frames.try_start(0xfffffff0u, white));
     frames.finish(0xfffffff1u, true);
     assert(frames.ready(0xfffffff3u, black, true));
-    frames.start(0xfffffff3u, black);
+    assert(frames.try_start(0xfffffff3u, black));
     frames.finish(0xfffffff4u, false);
     assert(!frames.ready(21, black, true));
     assert(!frames.ready(21, white));
     assert(frames.ready(22, white)); // Restore the latest frame even if it matched the old display.
-    frames.start(22, white);
+    assert(frames.try_start(22, white));
     frames.finish(23, true);
     assert(!frames.ready(56, white));
-    frames.start(56, white);
+    assert(frames.try_start(56, white));
     frames.finish(57, false);
     assert(!frames.ready(58, black, true));
     assert(frames.ready(59, black, true));
@@ -212,7 +242,7 @@ void vu_response_test()
             assert(!frames.ready(now - 1, frame));
         }
         assert(frames.ready(now, frame));
-        frames.start(now, frame, display.timing());
+        assert(frames.try_start(now, frame, display.timing()));
         frames.finish(now + 1, true);
     }
 }
@@ -484,6 +514,7 @@ void test_leds()
 {
     led_waveform_test();
     led_timing_test();
+    vu_dma_window_test();
     led_data_rate_test();
     led_retry_test();
     default_display_test();

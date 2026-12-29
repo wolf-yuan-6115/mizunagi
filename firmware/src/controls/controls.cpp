@@ -387,14 +387,30 @@ bool LedFrames::ready(std::uint32_t now, const LedFrame& frame, bool blackout)
     if (next_update_ && reached(now, *next_update_)) {
         next_update_.reset();
     }
-    return !sending() && !latch_until_ && shown_ != frame && (!next_update_ || (blackout && !failed_blackout_));
+    if (shown_ == frame) {
+        deferred_at_.reset();
+        return false;
+    }
+    return !sending() && !latch_until_ && (!next_update_ || (blackout && !failed_blackout_));
 }
 
-void LedFrames::start(std::uint32_t now, const LedFrame& frame, LedTiming timing)
+bool LedFrames::try_start(std::uint32_t now, const LedFrame& frame, LedTiming timing, bool audio_reload_near)
 {
+    // Retry with the latest frame on the next pass. Never stall the strip
+    // if the foreground keeps missing the first half of the audio block.
+    if (timing == LedTiming::vu && audio_reload_near) {
+        if (!deferred_at_) {
+            deferred_at_ = now;
+        }
+        if (now - *deferred_at_ < 2) {
+            return false;
+        }
+    }
+    deferred_at_.reset();
     pending_ = frame;
     deadline_ = now + 3;
     next_update_ = now + (timing == LedTiming::vu ? vu_sample_ms : led_refresh_ms);
+    return true;
 }
 
 bool LedFrames::timed_out(std::uint32_t now) const

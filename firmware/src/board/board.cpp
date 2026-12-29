@@ -624,6 +624,17 @@ AudioTiming Board::audio_timing() const
     return snapshot;
 }
 
+bool Board::audio_dma_near_reload()
+{
+    if (!(DMA0->ERQ & (1u << audio_channel))) {
+        return false;
+    }
+    // Each linked SAI descriptor spans at least 1 ms. Its first half leaves
+    // at least 500 us for setup and a 350 us VU transfer before the next fetch.
+    const auto& tcd = DMA0->TCD[audio_channel];
+    return 2u * tcd.CITER_ELINKNO < tcd.BITER_ELINKNO;
+}
+
 std::optional<unsigned> Board::dma_position(std::uint32_t session) const
 {
     if (!accepting_.load(std::memory_order_acquire) || active_session_.load(std::memory_order_relaxed) != session) {

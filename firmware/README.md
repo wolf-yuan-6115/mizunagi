@@ -86,6 +86,8 @@ Each of the ten LEDs covers 10 percentage points on a cubic scale matching the L
 
 The live VU meter displays each 17 ms stereo peak directly, without attack or release smoothing. It sends changed frames at about 686 kbit/s (350 µs for ten LEDs). Other displays, including the volume overlay, use 800 kbit/s (300 µs) and retain the 34 ms refresh interval.
 
+During playback the firmware tries to start each VU transfer in the first half of an audio DMA block so it finishes before the next descriptor reload. If no window opens within two millisecond ticks, it sends the latest frame anyway. The effect on occasional color flashes still needs verification on the board.
+
 ## EQ and live meters
 
 The [web app](../app/README.md) edits the EQ and shows live levels over USB HID. The device stores five profiles of ten filters each, plus the profile to load at startup. Edits apply immediately but are lost on reboot unless saved.
