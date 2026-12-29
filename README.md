@@ -44,3 +44,16 @@ The build writes the firmware image to `firmware/build/firmware/mizunagi.bin`. T
 ![The Mizunagi app with the device, its live spectrum and the EQ tile](assets/mizunagi-app.jpg)
 
 A web app that shows the device in 3D with its LED meter and live spectrum, and edits the EQ over WebHID. It needs Chrome or Edge. See the [app README](app/README.md) to run it.
+
+## Licenses
+
+Copyright © 2026 Wolf Yuan (me at wolf-yuan.dev)
+
+| Component | License |
+| --- | --- |
+| Hardware designs in [`board/`](board/) and [`case/`](case/) | [CERN Open Hardware Licence v2 – Strongly Reciprocal](LICENSE-HARDWARE) (`CERN-OHL-S-2.0`) |
+| Software in [`firmware/`](firmware/) and [`app/`](app/) | [GNU Affero General Public License v3 or later](LICENSE-SOFTWARE) (`AGPL-3.0-or-later`) |
+
+The [Mizunagi repository](https://gitlab.com/wolf-yuan/mizunagi) contains the design files and source code. The designs and resulting hardware come without any express or implied warranty, including merchantability, satisfactory quality, or fitness for a particular purpose.
+
+Third-party components and dependencies retain their own licenses.

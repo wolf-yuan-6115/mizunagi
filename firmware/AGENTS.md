@@ -1,6 +1,29 @@
+<!--
+Mizunagi firmware and web app for the USB-C headphone DAC
+Copyright (C) 2026 Wolf Yuan (me at wolf-yuan.dev)
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+
 # Mizunagi firmware development
 
 The application uses C++20. Use CMake with Ninja for builds, Just for development commands, and West for the pinned MCUXpresso SDK workspace. V1 targets signed stereo PCM with 32 valid bits at 44.1, 48, 88.2, 96, 176.4, 192, 352.8, and 384 kHz over high-speed USB Audio Class 2. DSP is a later milestone.
+
+## License headers
+
+Start each new project file in `firmware/` that supports comments with the AGPL notice at the top of [LICENSE-SOFTWARE](../LICENSE-SOFTWARE). Use the file's comment syntax, keep any required shebang first, and preserve existing copyright notices and the `AGPL-3.0-or-later` identifier. Include tests, tools, templates, configuration, and documentation. Leave generated files and third-party dependencies alone.
 
 ## Commits
 
