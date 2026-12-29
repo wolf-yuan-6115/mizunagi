@@ -53,6 +53,8 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
     profile.bands[0] = {eq::peak, 1, 100, 100, -600};
     assert(dsp.prepare(profile, hz, false));
     StereoFrame samples[max_block_frames]{};
+    LedRefresh refresh;
+    assert(refresh.due(0));
     unsigned count = 0;
     for (unsigned ms = 1; ms <= 2000; ++ms) {
         streams.expire(ms);
@@ -88,8 +90,8 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
         } else {
             push(block);
         }
-        if (a.vu_due(ms))
-            a.vu(streams, capture.take(), ms);
+        if (refresh.due(ms))
+            a.vu(streams, capture.take(), ms, {});
         for (int j = 0; j < 9; ++j)
             a.service(streams, ms);
         while (auto report = streams.next()) {
@@ -112,13 +114,83 @@ Result measure(unsigned hz, double tone, bool single = false, bool filter = fals
             streams.delivered();
         }
     }
-    assert(result.vu == 120 && result.frames == 120 && a.missed() == 0);
+    assert(result.vu == 240 && result.frames == 120 && a.missed() == 0);
     streams.reset();
     reset = a.configure(streams, hz, 2001);
     capture.configure(a.active(), 0, reset);
     capture.push(samples, 0);
-    assert(!capture.front() && !capture.take().samples && !a.vu_due(2100));
+    assert(!capture.front() && !capture.take().samples && !streams.capture(0));
     return result;
+}
+
+void test_led_reports()
+{
+    hid::Streams streams;
+    hid::Report request{hid::feature, hid::revision, hid::subscribe, 0, 1};
+    request.put(0, 1, 2);
+    auto ack = request.reply();
+    assert(streams.command(request, ack, 0, true, false) == hid::ok);
+    Analyzer engine{};
+    engine.configure(streams, 0, 0);
+    assert(!engine.active() && streams.capture(0));
+
+    LedDisplay display(0);
+    LedRefresh refresh;
+    unsigned sequence = 0;
+    for (unsigned ms = 0; ms <= 1400; ++ms) {
+        // Boot into idle, wake the volume bar, then play muted PCM.
+        const bool muted = ms >= 1000;
+        const auto button = ms == 800 ? DisplayButton::volume : DisplayButton::none;
+        const auto link = muted ? DisplayLink::streaming : DisplayLink::idle;
+        const auto frame = display.update(ms, link, button, 18, muted, 0);
+        if (ms == 1000) {
+            streams.discontinuity();
+            engine.configure(streams, 48000, ms);
+        }
+        if (!refresh.due(ms))
+            continue;
+        Statistics stats{};
+        if (muted)
+            stats.samples = 384; // Valid silent PCM, unlike an idle sink.
+        engine.vu(streams, stats, ms, frame);
+        const auto* packet = streams.next();
+        assert(packet && packet->at(0) == 2 && packet->at(3) == (muted ? 0x0d : 0x08));
+        assert(hid::read(packet->data() + 4) == ack.session());
+        assert(hid::read(packet->data() + 8) == ++sequence && hid::read(packet->data() + 12) == ms);
+        for (unsigned i = 16; i < 24; ++i)
+            assert(packet->at(i) == 0);
+        for (unsigned i = 0; i < led_count; ++i) {
+            assert(packet->at(24 + 3 * i) == frame[i].red);
+            assert(packet->at(25 + 3 * i) == frame[i].green);
+            assert(packet->at(26 + 3 * i) == frame[i].blue);
+        }
+        for (unsigned i = 54; i < 64; ++i)
+            assert(packet->at(i) == 0);
+        if (ms == 0)
+            assert(frame.back().blue && frame.back().red); // Boot sweep starts at LED 9.
+        if (ms == 900)
+            assert((frame.front() == Rgb{51, 0, 0}));
+        if (ms == 1200)
+            assert((frame.front() == Rgb{0, 51, 0}));
+        streams.delivered();
+    }
+    assert(sequence == 169 && !streams.drops());
+    streams.expire(1500);
+    assert(!streams.capture(0));
+
+    // An LED frame alone must neither consume the one-shot sequence nor release its owner.
+    request[2] = hid::once;
+    ack = request.reply();
+    assert(streams.command(request, ack, 1501, true, false) == hid::unavailable);
+    assert(streams.command(request, ack, 1502, true, true) == hid::ok);
+    engine.configure(streams, 48000, 1502);
+    engine.vu(streams, {}, 1509, {});
+    assert(!streams.next() && streams.capture(0));
+    engine.vu(streams, {.samples = 384}, 1517, {});
+    const auto* packet = streams.next();
+    assert(packet && packet->at(3) == 0x0d && hid::read(packet->data() + 8) == hid::read(ack.payload() + 4));
+    streams.delivered();
+    assert(!streams.owner());
 }
 
 void test_continuous_capture()
@@ -137,16 +209,18 @@ void test_continuous_capture()
     StereoFrame block[max_block_frames]{};
     block[17] = {INT32_MAX, INT32_MIN};
     capture.push(block, 1);
+    LedRefresh refresh;
+    assert(refresh.due(0));
     constexpr unsigned poll_ms = (1u << (hid::interval(true) - 1)) / 8;
     unsigned frames = 0, vu = 0, samples = 0, part = 0;
     for (unsigned ms = 1; ms <= 1015; ++ms) {
         capture.push(block, 0);
         capture.push(block, 1);
-        if (engine.vu_due(ms)) {
+        if (refresh.due(ms)) {
             const auto stats = capture.take();
             assert(stats.clips == 3);
             samples += stats.samples;
-            engine.vu(streams, stats, ms);
+            engine.vu(streams, stats, ms, {});
         }
         engine.service(streams, ms);
         assert(capture.front());
@@ -159,6 +233,7 @@ void test_continuous_capture()
             const auto timestamp = hid::read(packet->data() + 12);
             if ((*packet)[0] == hid::vu_report_id) {
                 assert((*packet)[1] == 0 && sequence == vu + 1);
+                assert((*packet)[3] == 0x09 && packet->payload()[4] == 3);
                 ++vu;
             } else {
                 assert((*packet)[0] == hid::spectrum_report_id && (*packet)[1] == 1);
@@ -170,7 +245,7 @@ void test_continuous_capture()
             streams.delivered();
         }
     }
-    assert(frames == 60 && vu == 60 && !part);
+    assert(frames == 60 && vu == 121 && !part);
     assert(!engine.missed() && !capture.drops() && !streams.drops());
     auto stats = capture.take();
     assert(samples + stats.samples == 1015 * max_block_frames && stats.clips == 3);
@@ -181,6 +256,7 @@ void test_continuous_capture()
 
 void test_analysis()
 {
+    test_led_reports();
     test_continuous_capture();
     // Cold one-shot, no renewal. Allow bass history to warm up and ensure
     // that delivery releases ownership and leaves no residual capture.

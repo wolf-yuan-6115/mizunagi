@@ -53,7 +53,7 @@ void Control::initialize()
     eq::processor.prepare(eq::settings.working, usb_.state().rate, false);
 }
 
-void Control::service()
+void Control::service(const LedFrame* refresh)
 {
     Work work;
     bool changed, received;
@@ -95,7 +95,7 @@ void Control::service()
     // Stream commands first check expiry at USB receipt time. A ping that
     // arrived on time must still count if foreground work delayed dispatch.
     streams_.expire(now);
-    service_measurements(now);
+    service_measurements(now, refresh);
     poll_input();
 }
 
@@ -200,7 +200,7 @@ void Control::maintain_storage()
         maintenance_fault_ = journal_.maintain(nor::records(), writer_) == failed;
 }
 
-void Control::service_measurements(Word now)
+void Control::service_measurements(Word now, const LedFrame* refresh)
 {
     auto& analyzer = analysis::analyzer;
     auto& capture = analysis::capture;
@@ -210,21 +210,17 @@ void Control::service_measurements(Word now)
         InterruptGuard guard;
         capture.configure(analyzer.active(), sources, reset);
     }
-    if (!pcm_rate_) {
-        const auto unavailable_streams = reset & streams_.demand();
-        for (unsigned i = 0; i < 2; ++i)
-            if (unavailable_streams & (1u << i))
-                streams_.publish(i, now, 0, {});
-        return;
-    }
-    if (analyzer.vu_due(now)) {
+    // Display refresh continues with the sink closed and PCM capture disabled.
+    if (refresh && streams_.capture(0)) {
         analysis::Statistics stats;
-        {
+        if (pcm_rate_) {
             InterruptGuard guard;
             stats = capture.take();
         }
-        analyzer.vu(streams_, stats, now);
+        analyzer.vu(streams_, stats, now, *refresh);
     }
+    if (!pcm_rate_ && (reset & 2))
+        streams_.publish(1, now, 0, {});
     analyzer.service(streams_, now);
 }
 

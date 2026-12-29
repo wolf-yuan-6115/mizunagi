@@ -55,7 +55,7 @@ void encode_measurements(Report& out)
     out.put(0, Streams::heartbeat_ms, 2);
     out.put(2, Streams::ttl, 2);
     out.put(4, 0b11, 1); // VU and spectrum stream mask
-    out.put(5, analysis::frames_per_second, 1);
+    out.put(5, analysis::spectrum_hz, 1);
     out.put(6, analysis::spectrum_bands, 1);
     out.put(7, 2, 1); // Two spectrum reports per frame
     out.put(8, 20, 2);
@@ -103,6 +103,7 @@ void Capabilities::encode(Report& out, Availability state) const
     case 2:
         encode_measurements(out);
         out.put(22, qualified ? built : 0, 1);
+        out.put(23, led_refresh_hz, 1); // Combined VU and LED report cadence
         break;
     }
 }

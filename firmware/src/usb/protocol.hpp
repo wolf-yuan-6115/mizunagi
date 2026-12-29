@@ -30,6 +30,13 @@ using Word = std::uint32_t;
 constexpr Byte revision = 1, feature = 0x10, report_bytes = 64;
 constexpr Byte vu_report_id = 2, spectrum_report_id = 3;
 
+enum InputFlag : Byte {
+    levels_valid = 1 << 0,
+    warming_up = 1 << 1,
+    silence = 1 << 2,
+    led_frame_present = 1 << 3,
+};
+
 enum Opcode : Byte {
     caps = 1,
     diagnostic,

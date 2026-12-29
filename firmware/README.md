@@ -106,6 +106,10 @@ LPSPI2 generates the pulses on GPIO_AD_01 using active-low PCS1 and the board in
 
 The [web app](../app/README.md) edits the EQ and shows live levels over USB HID. The device stores five profiles of ten filters each, plus the profile to load at startup. Edits apply immediately but are lost on reboot unless saved.
 
+At high speed, a VU subscription sends input report 2 on each 120 Hz LED refresh, including while idle or muted. Flag bit 3 marks the final display frame after dimming. Payload bytes 8–37 (report bytes 24–53) contain ten RGB triples in LED index order, with channel values from 0 to 51. Bytes 5–7 stay zero. Flag bit 0 independently marks valid audio levels in bytes 0–4. Without PCM those bytes and bit 0 are zero. One-shot requests still require valid audio.
+
+The spectrum stays at 60 Hz with two reports per frame. Capabilities page 2 gives the spectrum rate at payload byte 5 and the VU/LED rate at byte 23.
+
 Settings occupy the last 8 KiB of flash. `just flash` preserves them, but a whole-chip erase deletes them.
 
 For the HID protocol, see the [report definitions](src/usb/protocol.hpp), [capability pages](src/usb/capabilities.cpp), and [command dispatcher](src/usb/control.cpp).

@@ -20,6 +20,7 @@
 #pragma once
 
 #include "audio/journal.hpp"
+#include "controls/controls.hpp"
 #include "streams.hpp"
 
 #include <optional>
@@ -40,14 +41,14 @@ public:
         : usb_(usb), board_(board), console_(console) {}
 
     void initialize();
-    void service();
+    void service(const LedFrame* refresh);
 
 private:
     Status dispatch(const Work& work, Report& reply, Word now);
     Status begin_save(const Work& work, Report& reply, Word now);
     void service_save(Word now, bool cancel);
     void maintain_storage();
-    void service_measurements(Word now);
+    void service_measurements(Word now, const LedFrame* refresh);
     void poll_input();
 
     UsbAudio& usb_;

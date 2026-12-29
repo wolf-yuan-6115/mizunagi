@@ -162,7 +162,7 @@ void Streams::publish(unsigned i, Word now, Byte flags, std::span<const Byte> le
         if (s.part || i == sending_ || s.once)
             return;
     }
-    if (s.once && !(flags & 1))
+    if (s.once && !(flags & levels_valid))
         return;
     ++s.sequence;
     for (unsigned part = 0; part <= i; ++part) {

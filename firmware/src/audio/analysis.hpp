@@ -20,12 +20,13 @@
 #pragma once
 
 #include "audio.hpp"
+#include "controls/controls.hpp"
 #include "usb/streams.hpp"
 
 namespace mizunagi::analysis {
 using hid::Byte;
 using hid::Word;
-constexpr unsigned frames_per_second = 60, spectrum_bands = 96, rms_ms = 300;
+constexpr unsigned spectrum_hz = 60, spectrum_bands = 96, rms_ms = 300;
 
 struct Statistics {
     Word samples{};
@@ -65,8 +66,7 @@ class Analyzer {
 public:
     Byte active() const { return active_; }
     Byte configure(const hid::Streams& streams, Word rate, Word now);
-    bool vu_due(Word now);
-    void vu(hid::Streams& streams, Statistics stats, Word now);
+    void vu(hid::Streams& streams, Statistics stats, Word now, const LedFrame& frame);
     void service(hid::Streams& streams, Word now);
     Word missed() const { return missed_; }
 
@@ -77,7 +77,7 @@ private:
     struct Timer {
         Word start{}, frames{};
         bool due(Word now, Word& missed);
-    } timers_[2];
+    } spectrum_timer_;
     bool received_{};
     Word epochs_[2]{}, rate_{}, missed_{}, dropped_{}, frame_time_{}, fill_{};
     Byte active_{}, level_{9};

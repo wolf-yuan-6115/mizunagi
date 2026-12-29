@@ -105,14 +105,14 @@ Byte level(float power)
 
 bool Analyzer::Timer::due(Word now, Word& missed)
 {
-    const auto count = (now - start) * frames_per_second / 1000;
+    const auto count = (now - start) * spectrum_hz / 1000;
     if (count == frames)
         return false;
     missed += count - frames - 1;
     frames = count;
-    if (frames >= frames_per_second) {
-        start += frames / frames_per_second * 1000;
-        frames %= frames_per_second;
+    if (frames >= spectrum_hz) {
+        start += frames / spectrum_hz * 1000;
+        frames %= spectrum_hz;
     }
     return true;
 }
@@ -125,14 +125,13 @@ Byte Analyzer::configure(const hid::Streams& streams, Word rate, Word now)
         if (epochs_[i] != streams.epoch(i))
             reset |= 1u << i;
         epochs_[i] = streams.epoch(i);
-        if (reset & (1u << i))
-            timers_[i] = {now, 0};
     }
     active_ = mask;
     rate_ = rate;
     if (reset & 1)
         smooth_[0] = smooth_[1] = 0;
     if (reset & 2) {
+        spectrum_timer_ = {now, 0};
         level_ = octaves;
         if (mask & 2)
             reset_spectrum(rate);
@@ -140,26 +139,31 @@ Byte Analyzer::configure(const hid::Streams& streams, Word rate, Word now)
     return reset;
 }
 
-bool Analyzer::vu_due(Word now)
+void Analyzer::vu(hid::Streams& streams, Statistics stats, Word now, const LedFrame& frame)
 {
-    return (active_ & 1) && timers_[0].due(now, missed_);
-}
-
-void Analyzer::vu(hid::Streams& streams, Statistics stats, Word now)
-{
-    if (!stats.samples) {
-        streams.publish(0, now, 0, {});
-        return;
+    constexpr unsigned rgb_offset = 8;
+    Byte data[rgb_offset + 3 * led_count]{};
+    Byte flags = hid::led_frame_present;
+    if (stats.samples) {
+        const float alpha = 1 - std::exp(-float(stats.samples) / (rms_ms / 1000.f * rate_));
+        for (unsigned i = 0; i < 2; ++i) {
+            smooth_[i] += alpha * (stats.squares[i] / stats.samples - smooth_[i]);
+            data[i] = level(smooth_[i]);
+            data[i + 2] = level(stats.peaks[i] * stats.peaks[i]);
+        }
+        data[4] = stats.clips;
+        flags |= hid::levels_valid;
+        if (!stats.peaks[0] && !stats.peaks[1])
+            flags |= hid::silence;
     }
-    Byte data[5]{};
-    const float alpha = 1 - std::exp(-float(stats.samples) / (rms_ms / 1000.f * rate_));
-    for (unsigned i = 0; i < 2; ++i) {
-        smooth_[i] += alpha * (stats.squares[i] / stats.samples - smooth_[i]);
-        data[i] = level(smooth_[i]);
-        data[i + 2] = level(stats.peaks[i] * stats.peaks[i]);
+    // HID uses RGB in strip index order, before the SPI encoder swaps R and G.
+    auto* rgb = data + rgb_offset;
+    for (const auto& pixel : frame) {
+        *rgb++ = pixel.red;
+        *rgb++ = pixel.green;
+        *rgb++ = pixel.blue;
     }
-    data[4] = stats.clips;
-    streams.publish(0, now, stats.peaks[0] || stats.peaks[1] ? 1 : 5, data);
+    streams.publish(0, now, flags, data);
 }
 
 void Analyzer::reset_spectrum(Word rate)
@@ -263,7 +267,7 @@ void Analyzer::service(hid::Streams& streams, Word now)
         received_ = true;
         capture.pop();
     }
-    if (timers_[1].due(now, missed_)) {
+    if (spectrum_timer_.due(now, missed_)) {
         if (!received_) {
             streams.publish(1, now, 0, {});
             level_ = octaves;
@@ -286,7 +290,8 @@ void Analyzer::service(hid::Streams& streams, Word now)
     transform(level_++);
     if (level_ == octaves) {
         const bool silence = std::ranges::all_of(levels_, [](Byte b) { return !b; });
-        streams.publish(1, frame_time_, 1 | (fill_ < n ? 2 : 0) | (silence ? 4 : 0), levels_);
+        const Byte flags = hid::levels_valid | (fill_ < n ? hid::warming_up : 0) | (silence ? hid::silence : 0);
+        streams.publish(1, frame_time_, flags, levels_);
     }
 }
 } // namespace mizunagi::analysis
