@@ -110,7 +110,6 @@ public:
 
     void receive(std::uint32_t session, std::span<const std::byte> packet, std::uint32_t rearm_cycles);
     AudioTiming audio_timing() const;
-    static bool audio_dma_near_reload();
     std::optional<unsigned> dma_position(std::uint32_t session) const;
     unsigned queued_frames() const;
     static AudioPowerState audio_power_state();

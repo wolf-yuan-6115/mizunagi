@@ -387,30 +387,14 @@ bool LedFrames::ready(std::uint32_t now, const LedFrame& frame, bool blackout)
     if (next_update_ && reached(now, *next_update_)) {
         next_update_.reset();
     }
-    if (shown_ == frame) {
-        deferred_at_.reset();
-        return false;
-    }
-    return !sending() && !latch_until_ && (!next_update_ || (blackout && !failed_blackout_));
+    return !sending() && !latch_until_ && shown_ != frame && (!next_update_ || (blackout && !failed_blackout_));
 }
 
-bool LedFrames::try_start(std::uint32_t now, const LedFrame& frame, LedTiming timing, bool audio_reload_near)
+void LedFrames::start(std::uint32_t now, const LedFrame& frame, LedTiming timing)
 {
-    // Retry with the latest frame on the next pass. Never stall the strip
-    // if the foreground keeps missing the first half of the audio block.
-    if (timing == LedTiming::vu && audio_reload_near) {
-        if (!deferred_at_) {
-            deferred_at_ = now;
-        }
-        if (now - *deferred_at_ < 2) {
-            return false;
-        }
-    }
-    deferred_at_.reset();
     pending_ = frame;
     deadline_ = now + 3;
     next_update_ = now + (timing == LedTiming::vu ? vu_sample_ms : led_refresh_ms);
-    return true;
 }
 
 bool LedFrames::timed_out(std::uint32_t now) const
@@ -433,20 +417,20 @@ void LedFrames::finish(std::uint32_t idle_at, bool success)
     pending_.reset();
 }
 
-void encode_led_frame(std::span<std::uint32_t, led_words> waveform, const LedFrame& frame, std::uint32_t pin)
+void encode_led_frame(LedWaveform& waveform, const LedFrame& frame)
 {
+    // At 26.4 MHz SCK with two root clocks of setup and hold, PCS1 is
+    // asserted for 34 or 94 root clocks (322 or 890 ns at 105.6 MHz).
+    constexpr unsigned short_bits = 8, long_bits = 23;
     for (unsigned led = 0; led < led_count; ++led) {
         const auto& pixel = frame[led];
         const unsigned grb = (unsigned{pixel.green} << 16) | (unsigned{pixel.red} << 8) | pixel.blue;
         for (unsigned bit = 0; bit < 24; ++bit) {
-            // GRB, MSB first. The inversion makes each first toggle a rising LED input edge.
+            // The board inverts active-low PCS1 into a high LED input pulse.
             const bool one = (grb & (0x800000u >> bit)) != 0;
-            const auto slot = (led * 24 + bit) * 5;
-            waveform[slot] = pin;
-            waveform[slot + 1] = one ? 0 : pin;
-            waveform[slot + 2] = 0;
-            waveform[slot + 3] = one ? pin : 0;
-            waveform[slot + 4] = 0;
+            const auto slot = (led * 24 + bit) * 2;
+            waveform[slot] = {led_spi_command(1, one ? long_bits : short_bits), 0};
+            waveform[slot + 1] = {led_spi_command(0, one ? short_bits : long_bits), 0};
         }
     }
 }

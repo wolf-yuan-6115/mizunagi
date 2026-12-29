@@ -39,18 +39,29 @@ constexpr LedFrame aurora{jade, jade, jade, jade, jade, blue, blue, blue, hot_pi
 
 void led_waveform_test()
 {
-    constexpr std::uint32_t pin = 1u << 15;
-    std::array<std::uint32_t, led_words> waveform;
-    const LedFrame pixels{{{51, 0, 0}, {0, 51, 0}, {0, 0, 51}, {7, 13, 23}}};
-    encode_led_frame(waveform, pixels, pin);
+    LedWaveform waveform{};
+    const LedFrame pixels{{{51, 0, 0}, {0, 51, 0}, {0, 0, 51}, {7, 13, 23}, {255, 128, 170}}};
+    encode_led_frame(waveform, pixels);
     for (unsigned led = 0; led < led_count; ++led) {
         for (unsigned color = 0; color < 3; ++color) {
             unsigned byte = 0;
             for (unsigned bit = 0; bit < 8; ++bit) {
-                const auto offset = (led * 24 + color * 8 + bit) * 5;
-                assert(waveform[offset] == pin && waveform[offset + 2] == 0 && waveform[offset + 4] == 0);
-                assert(waveform[offset + 1] + waveform[offset + 3] == pin);
-                byte = 2 * byte + (waveform[offset + 3] == pin);
+                const auto offset = (led * 24 + color * 8 + bit) * 2;
+                const auto pulse = waveform[offset], space = waveform[offset + 1];
+                assert(pulse.data == 0 && space.data == 0);
+                assert((pulse.command & ~0xfffu) == 0x01080000u); // PCS1, RX masked
+                assert((space.command & ~0xfffu) == 0x00080000u); // PCS0, RX masked
+                // Count the root clocks from PCS assertion to deassertion,
+                // including setup, hold and the last half SCK period.
+                const auto clocks = [](unsigned command) {
+                    return led_pcs_setup + ((command & 0xfff) + 1) * led_sck_divider
+                           - led_sck_divider / 2 + led_pcs_hold;
+                };
+                const auto high = clocks(pulse.command), low = clocks(space.command);
+                assert(high == 34 || high == 94);
+                assert(high + low + 2 * led_spi_gap(LedTiming::normal) == 132);
+                assert(high + low + 2 * led_spi_gap(LedTiming::vu) == 154);
+                byte = 2 * byte + (high == 94);
             }
             const auto pixel = pixels[led];
             const std::array grb{pixel.green, pixel.red, pixel.blue};
@@ -64,7 +75,7 @@ void led_timing_test()
     constexpr LedFrame white{{{51, 51, 51}}}, red{{{51, 0, 0}}}, black{};
     LedFrames frames;
     assert(frames.ready(0xfffffffdu, white));
-    assert(frames.try_start(0xfffffffdu, white));
+    frames.start(0xfffffffdu, white);
     assert(!frames.timed_out(0xffffffffu));
     assert(frames.timed_out(0));
     // DMA completed before a tick and the line was driven idle just after it.
@@ -79,78 +90,48 @@ void led_timing_test()
     assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
 }
 
-void vu_dma_window_test()
-{
-    constexpr LedFrame partial{jade}, black{};
-    LedFrames frames;
-    assert(frames.ready(1, partial));
-    assert(!frames.try_start(1, partial, LedTiming::vu, true));
-    assert(!frames.sending());
-    // A window can open within the same tick. Only send the newest level.
-    assert(frames.ready(1, aurora));
-    assert(frames.try_start(1, aurora, LedTiming::vu, false));
-    frames.finish(2, true);
-    assert(!frames.ready(18, aurora));
-    assert(frames.ready(18, partial));
-    assert(!frames.try_start(18, partial, LedTiming::vu, true));
-    assert(frames.ready(18, black, true));
-    assert(frames.try_start(18, black, LedTiming::normal, true));
-    frames.finish(19, true);
-    assert(frames.showing_black());
-    assert(!frames.ready(52, black)); // Retire the blackout refresh guard before wrap.
-
-    // A missed window must not freeze the display, even at millisecond wrap.
-    assert(frames.ready(0xffffffffu, partial));
-    assert(!frames.try_start(0xffffffffu, partial, LedTiming::vu, true));
-    assert(!frames.try_start(0, partial, LedTiming::vu, true));
-    assert(frames.try_start(1, partial, LedTiming::vu, true));
-    frames.finish(2, true);
-    assert(!frames.ready(17, aurora));
-    assert(frames.ready(18, aurora));
-}
-
 void led_data_rate_test()
 {
     LedDisplay display(0);
-    const auto ticks = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
-                           bool muted = false, std::uint8_t attenuation = 19) {
+    const auto period = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
+                            bool muted = false, std::uint8_t attenuation = 19) {
         display.update(now, link, button, attenuation, muted, 0x80000000u);
-        return static_cast<unsigned>(display.timing());
+        return 128 + 2 * led_spi_gap(display.timing());
     };
 
-    // At 24 MHz, five DMA words per bit give 30 or 35 clocks per bit.
-    assert(ticks(0) == 6); // Boot sweep
-    assert(ticks(700) == 7);
-    assert(ticks(800, streaming, none, true) == 6);
-    assert(ticks(900) == 7);
-    ticks(1000, streaming, DisplayButton::volume, false, 17);
-    assert(ticks(1200, streaming, none, false, 17) == 6); // Volume overlay
-    assert(ticks(2700, streaming, none, false, 17) == 7);
-    assert(ticks(2800, streaming, mode) == 6);
-    assert(ticks(3800) == 6); // Volume mode
-    assert(ticks(3900, streaming, mode) == 6); // VU intro
-    assert(ticks(4900) == 7);
-    assert(ticks(5000, DisplayLink::idle) == 6);
-    assert(ticks(5100) == 7);
-    assert(ticks(5200, DisplayLink::off) == 6);
+    // At 105.6 MHz, each bit occupies 132 or 154 clocks.
+    assert(period(0) == 132); // Boot sweep
+    assert(period(700) == 154);
+    assert(period(800, streaming, none, true) == 132);
+    assert(period(900) == 154);
+    period(1000, streaming, DisplayButton::volume, false, 17);
+    assert(period(1200, streaming, none, false, 17) == 132); // Volume overlay
+    assert(period(2700, streaming, none, false, 17) == 154);
+    assert(period(2800, streaming, mode) == 132);
+    assert(period(3800) == 132); // Volume mode
+    assert(period(3900, streaming, mode) == 132); // VU intro
+    assert(period(4900) == 154);
+    assert(period(5000, DisplayLink::idle) == 132);
+    assert(period(5100) == 154);
+    assert(period(5200, DisplayLink::off) == 132);
 }
 
 void led_retry_test()
 {
     constexpr LedFrame white{{{51, 51, 51}}}, black{};
     LedFrames frames;
-    assert(frames.try_start(0xfffffff0u, white));
+    frames.start(0xfffffff0u, white);
     frames.finish(0xfffffff1u, true);
     assert(frames.ready(0xfffffff3u, black, true));
-    assert(frames.try_start(0xfffffff3u, black));
+    frames.start(0xfffffff3u, black);
     frames.finish(0xfffffff4u, false);
     assert(!frames.ready(21, black, true));
     assert(!frames.ready(21, white));
     assert(frames.ready(22, white)); // Restore the latest frame even if it matched the old display.
-    assert(frames.try_start(22, white));
+    frames.start(22, white);
     frames.finish(23, true);
     assert(!frames.ready(56, white));
-    assert(frames.try_start(56, white));
+    frames.start(56, white);
     frames.finish(57, false);
     assert(!frames.ready(58, black, true));
     assert(frames.ready(59, black, true));
@@ -242,7 +223,7 @@ void vu_response_test()
             assert(!frames.ready(now - 1, frame));
         }
         assert(frames.ready(now, frame));
-        assert(frames.try_start(now, frame, display.timing()));
+        frames.start(now, frame, display.timing());
         frames.finish(now + 1, true);
     }
 }
@@ -514,7 +495,6 @@ void test_leds()
 {
     led_waveform_test();
     led_timing_test();
-    vu_dma_window_test();
     led_data_rate_test();
     led_retry_test();
     default_display_test();

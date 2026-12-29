@@ -22,7 +22,6 @@
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <span>
 
 namespace mizunagi {
 
@@ -59,7 +58,6 @@ private:
 };
 
 inline constexpr unsigned led_count = 10;
-inline constexpr unsigned led_words = led_count * 24 * 5;
 inline constexpr unsigned vu_sample_ms = 17;
 inline constexpr unsigned led_refresh_ms = 2 * vu_sample_ms;
 
@@ -72,8 +70,28 @@ struct Rgb {
 
 using LedFrame = std::array<Rgb, led_count>;
 
-// 24 MHz timer cycles per DMA word, five words per bit.
-enum class LedTiming : unsigned { normal = 6, vu = 7 };
+enum class LedTiming { normal, vu };
+
+// Each LED bit uses two SPI frames. Only PCS1 is routed to the board.
+// The complementary PCS0 frame keeps the overall bit period constant.
+struct LedSpiTransfer {
+    std::uint32_t command;
+    std::uint32_t data;
+};
+using LedWaveform = std::array<LedSpiTransfer, led_count * 24 * 2>;
+
+inline constexpr unsigned led_sck_divider = 4;
+inline constexpr unsigned led_pcs_setup = 2, led_pcs_hold = 2;
+
+constexpr unsigned led_spi_gap(LedTiming timing)
+{
+    return timing == LedTiming::vu ? 13 : 2; // LPSPI root clocks between SPI frames.
+}
+
+constexpr std::uint32_t led_spi_command(unsigned pcs, unsigned bits)
+{
+    return (pcs << 24) | (1u << 19) | (bits - 1); // PCS, RXMSK, FRAMESZ
+}
 
 enum class DisplayLink { off, idle, streaming };
 enum class DisplayButton { none, volume, mode };
@@ -116,22 +134,19 @@ public:
     bool sending() const { return pending_.has_value(); }
     bool showing_black() const { return shown_ == LedFrame{}; }
     bool ready(std::uint32_t now, const LedFrame& frame, bool blackout = false);
-    bool try_start(std::uint32_t now, const LedFrame& frame, LedTiming timing = LedTiming::normal,
-                   bool audio_reload_near = false);
+    void start(std::uint32_t now, const LedFrame& frame, LedTiming timing = LedTiming::normal);
     bool timed_out(std::uint32_t now) const;
     void finish(std::uint32_t idle_at, bool success);
 
 private:
     std::optional<std::uint32_t> latch_until_;
     std::optional<std::uint32_t> next_update_;
-    std::optional<std::uint32_t> deferred_at_;
     std::optional<LedFrame> pending_;
     std::optional<LedFrame> shown_;
     std::uint32_t deadline_{};
     bool failed_blackout_{};
 };
 
-// One DMA word per timer tick. The pin is high before and after the frame.
-void encode_led_frame(std::span<std::uint32_t, led_words> waveform, const LedFrame& frame, std::uint32_t pin);
+void encode_led_frame(LedWaveform& waveform, const LedFrame& frame);
 
 } // namespace mizunagi
