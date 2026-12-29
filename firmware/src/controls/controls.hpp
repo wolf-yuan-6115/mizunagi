@@ -87,14 +87,12 @@ public:
 
 private:
     enum class Mode { volume, vu };
-    LedFrame meter(std::uint32_t peak, unsigned elapsed);
     LedFrame render(std::uint32_t now, DisplayLink link, DisplayButton button, unsigned percent,
                     bool adjusted, bool muted, std::uint32_t peak);
 
     const std::uint8_t loudest_;
     Mode mode_{Mode::vu};
     LedTiming timing_{LedTiming::normal};
-    std::optional<int> vu_level_q8_;
     DisplayLink link_{DisplayLink::off};
     bool muted_{};
     bool volume_during_intro_{};
@@ -118,7 +116,7 @@ public:
     bool sending() const { return pending_.has_value(); }
     bool showing_black() const { return shown_ == LedFrame{}; }
     bool ready(std::uint32_t now, const LedFrame& frame, bool blackout = false);
-    void start(std::uint32_t now, const LedFrame& frame);
+    void start(std::uint32_t now, const LedFrame& frame, LedTiming timing = LedTiming::normal);
     bool timed_out(std::uint32_t now) const;
     void finish(std::uint32_t idle_at, bool success);
 

@@ -111,7 +111,7 @@ LedFrame blink_bar(std::uint32_t elapsed, unsigned percent, Rgb color)
     return mix({}, bar(percent, color), fade, blink_fade_ms);
 }
 
-int meter_percent(std::uint32_t peak)
+LedFrame meter(std::uint32_t peak)
 {
     // Round the cube root of a Q31 magnitude to the nearest percent. Compare
     // cubes at half-percent boundaries to avoid floating point on the MCU.
@@ -125,7 +125,10 @@ int meter_percent(std::uint32_t peak)
         }
         return result;
     }();
-    return std::ranges::upper_bound(thresholds, peak) - thresholds.begin();
+    const auto percent = std::ranges::upper_bound(thresholds, peak) - thresholds.begin();
+    constexpr Rgb jade{0, 51, 22}, blue{0, 13, 51}, hot_pink{51, 0, 26};
+    constexpr LedFrame aurora{jade, jade, jade, jade, jade, blue, blue, blue, hot_pink, hot_pink};
+    return bar(percent, aurora);
 }
 
 LedFrame boot_sweep(unsigned elapsed)
@@ -237,31 +240,6 @@ bool JackDetect::confirmed(bool inserted, std::uint32_t now)
     return inserted && confirmed_;
 }
 
-LedFrame LedDisplay::meter(std::uint32_t peak, unsigned elapsed)
-{
-    // Smooth the bar length, keeping the color boundaries fixed. Step once per
-    // millisecond regardless of how often the foreground loop runs.
-    constexpr int attack_ms = 20, release_ms = 40;
-    constexpr int scale = 256;
-    const int target = meter_percent(peak) * scale;
-    int level = vu_level_q8_.value_or(target);
-    if (elapsed >= 6 * release_ms) {
-        level = target;
-    }
-    for (unsigned i = 0; i < elapsed && level != target; ++i) {
-        // Round toward the target so even the last LED goes completely dark.
-        if (target > level) {
-            level += (target - level + attack_ms - 1) / attack_ms;
-        } else {
-            level -= (level - target + release_ms - 1) / release_ms;
-        }
-    }
-    vu_level_q8_ = level;
-    constexpr Rgb jade{0, 51, 22}, blue{0, 13, 51}, hot_pink{51, 0, 26};
-    constexpr LedFrame aurora{jade, jade, jade, jade, jade, blue, blue, blue, hot_pink, hot_pink};
-    return bar((level + scale / 2) / scale, aurora);
-}
-
 LedFrame LedDisplay::update(std::uint32_t now, DisplayLink link, DisplayButton button, std::uint8_t attenuation,
                             bool muted, std::uint32_t peak, bool activity)
 {
@@ -345,10 +323,7 @@ LedFrame LedDisplay::render(std::uint32_t now, DisplayLink link, DisplayButton b
     const auto blink_started = awake ? mute_blink_started_ : idle_blink_started_;
     const auto blink = blink_started ? blink_bar(now - *blink_started, percent, idle ? white : green) : LedFrame{};
     const bool live_vu = link == DisplayLink::streaming && !muted && mode_ == Mode::vu;
-    if (!live_vu) {
-        vu_level_q8_.reset();
-    }
-    const auto base = !awake || muted_stream ? blink : live_vu ? meter(peak, elapsed) : volume;
+    const auto base = !awake || muted_stream ? blink : live_vu ? meter(peak) : volume;
     if (boot_started_) {
         const unsigned age = now - *boot_started_;
         if (age < boot_ms) {
@@ -415,11 +390,11 @@ bool LedFrames::ready(std::uint32_t now, const LedFrame& frame, bool blackout)
     return !sending() && !latch_until_ && shown_ != frame && (!next_update_ || (blackout && !failed_blackout_));
 }
 
-void LedFrames::start(std::uint32_t now, const LedFrame& frame)
+void LedFrames::start(std::uint32_t now, const LedFrame& frame, LedTiming timing)
 {
     pending_ = frame;
     deadline_ = now + 3;
-    next_update_ = now + led_refresh_ms;
+    next_update_ = now + (timing == LedTiming::vu ? vu_sample_ms : led_refresh_ms);
 }
 
 bool LedFrames::timed_out(std::uint32_t now) const

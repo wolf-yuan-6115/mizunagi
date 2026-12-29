@@ -84,7 +84,7 @@ To use your own flashloader or image, run `just flash /path/to/ivt_flashloader.b
 
 Each of the ten LEDs covers 10 percentage points on a cubic scale matching the Linux mixer, where −60 dB is 10% and 0 dB is 100%. A steady peak at one-eighth of full scale lights five LEDs on the VU meter.
 
-Live VU frames use about 686 kbit/s on the RGB data line (350 µs for ten LEDs). Other displays, including the volume overlay, use 800 kbit/s (300 µs). Normal updates remain at least 34 ms apart.
+The live VU meter displays each 17 ms stereo peak directly, without attack or release smoothing. It sends changed frames at about 686 kbit/s (350 µs for ten LEDs). Other displays, including the volume overlay, use 800 kbit/s (300 µs) and retain the 34 ms refresh interval.
 
 ## EQ and live meters
 

@@ -141,7 +141,7 @@ void default_display_test()
     constexpr std::uint32_t full = 0x80000000u;
     assert((display.update(735, streaming, none, 19, false, full).back() == Rgb{26, 0, 13}));
     assert(display.update(800, streaming, none, 19, false, full) == aurora);
-    assert(display.update(1040, streaming, none, 19, false, 0) == LedFrame{});
+    assert(display.update(817, streaming, none, 19, false, 0) == LedFrame{});
 }
 
 void volume_display_test()
@@ -197,45 +197,24 @@ void volume_intro_test()
     assert(display.update(start + 1000, streaming, none, 120, false, 0) == LedFrame{green});
 }
 
-void vu_smoothing_test()
+void vu_response_test()
 {
-    constexpr std::uint32_t full = 0x80000000u;
     LedDisplay display(0);
-    const auto update = [&](unsigned now, std::uint32_t peak, bool muted = false) {
-        return display.update(now, streaming, none, 19, muted, peak);
-    };
-    update(0, 0);
-    assert(update(700, 0) == LedFrame{});
-    const auto rise = update(734, full);
-    assert(rise[7] == blue && rise[8].red > 0 && rise[9] == Rgb{});
-    assert(update(734, full) == rise); // More foreground passes cannot accelerate the envelope.
-    assert(update(870, full) == aurora);
-    const auto fall = update(904, 0);
-    assert(fall[3] == jade && fall[4].green > 0 && fall[5] == Rgb{});
-    for (unsigned now = 905; now < 1100; ++now) {
-        update(now, 0);
-    }
-    assert(update(1100, 0) == LedFrame{});
-    assert(update(1300, full) == aurora);
-    assert(update(1301, full, true) == LedFrame{});
-    assert(update(1302, 0) == LedFrame{}); // Mute cleared the previous level.
-
-    // Alternating loud and silent windows must not flash the entire strip on and off.
     LedFrames frames;
-    unsigned last_sent = 0;
-    for (unsigned ms = 1; ms <= 340; ++ms) {
-        const auto frame = update(1302 + ms, ((ms - 1) / vu_sample_ms) % 2 ? 0 : full);
-        if (ms >= vu_sample_ms) {
-            assert(frame.front() == jade && frame.back() == Rgb{});
+    display.update(0, streaming, none, 19, false, 0);
+    // Every peak window can change the whole strip, even on consecutive rises and falls.
+    for (unsigned i = 0; i < 6; ++i) {
+        const unsigned now = 700 + i * 17;
+        const bool loud = i % 2 == 0;
+        const auto frame = display.update(now, streaming, none, 19, false, loud ? 0x80000000u : 0);
+        assert(frame == (loud ? aurora : LedFrame{}));
+        if (i != 0) {
+            assert(!frames.ready(now - 1, frame));
         }
-        if (frames.ready(ms, frame)) {
-            assert(!last_sent || ms - last_sent >= 34);
-            last_sent = ms;
-            frames.start(ms, frame);
-            frames.finish(ms, true);
-        }
+        assert(frames.ready(now, frame));
+        frames.start(now, frame, display.timing());
+        frames.finish(now + 1, true);
     }
-    assert(last_sent > 34);
 }
 
 void vu_display_test()
@@ -510,7 +489,7 @@ void test_leds()
     default_display_test();
     volume_display_test();
     volume_intro_test();
-    vu_smoothing_test();
+    vu_response_test();
     vu_display_test();
     muted_display_test();
     audio_idle_display_test();

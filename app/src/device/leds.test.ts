@@ -44,16 +44,14 @@ it('matches the Aurora palette', () => {
   ])
 })
 
-it('smooths the live level with a faster rise than fall and resets on mute', () => {
+it('shows each new peak immediately on both rise and fall', () => {
   const bar = new LedBar()
-  bar.update(0, playing, -120)
-  expect(lit(bar.update(34, playing, 0))).toBe(9)
-  expect(lit(bar.update(170, playing, 0))).toBe(10)
-  expect(lit(bar.update(204, playing, -120))).toBe(5)
-  expect(lit(bar.update(400, playing, -120))).toBe(0)
-  bar.update(600, playing, 0)
-  expect(lit(bar.update(601, { ...playing, muted: true }, 0))).toBe(0)
-  expect(lit(bar.update(602, playing, -120))).toBe(0)
+  expect(lit(bar.update(0, playing, -120))).toBe(0)
+  expect(lit(bar.update(17, playing, 0))).toBe(10)
+  expect(lit(bar.update(34, playing, -120))).toBe(0)
+  expect(lit(bar.update(51, playing, 0))).toBe(10)
+  expect(lit(bar.update(52, { ...playing, muted: true }, 0))).toBe(0)
+  expect(lit(bar.update(53, playing, -120))).toBe(0)
 })
 
 it('shows the volume for 1.5 seconds after it changes', () => {
