@@ -84,7 +84,7 @@ To use your own flashloader or image, run `just flash /path/to/ivt_flashloader.b
 
 Each of the ten LEDs covers 10 percentage points on a cubic scale matching the Linux mixer, where −60 dB is 10% and 0 dB is 100%. A steady peak at one-eighth of full scale lights five LEDs on the VU meter.
 
-The live VU meter displays each 17 ms stereo peak directly, without attack or release smoothing. It targets a wire speed of about 686 kbit/s (350 µs for ten LEDs). Other displays, including the volume overlay, target 800 kbit/s (300 µs) and retain the 34 ms refresh interval.
+All LED modes target 800 kbit/s (300 µs for ten LEDs). The live VU meter displays each 17 ms stereo peak directly, without attack or release smoothing. Other displays, including the volume overlay, retain the 34 ms refresh interval.
 
 LPSPI2 generates the pulses on GPIO_AD_01 using active-low PCS1 and the board inverter. DMA queues pairs of SPI frames. The first selects PCS1 for the high pulse and the second selects an unrouted PCS0 for the remaining time. Verify the nominal 322 ns and 890 ns high pulses at the first LED during playback. Hardware validation is pending.
 

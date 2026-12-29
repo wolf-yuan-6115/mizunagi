@@ -82,11 +82,7 @@ using LedWaveform = std::array<LedSpiTransfer, led_count * 24 * 2>;
 
 inline constexpr unsigned led_sck_divider = 4;
 inline constexpr unsigned led_pcs_setup = 2, led_pcs_hold = 2;
-
-constexpr unsigned led_spi_gap(LedTiming timing)
-{
-    return timing == LedTiming::vu ? 13 : 2; // LPSPI root clocks between SPI frames.
-}
+inline constexpr unsigned led_spi_gap = 2; // LPSPI root clocks between SPI frames.
 
 constexpr std::uint32_t led_spi_command(unsigned pcs, unsigned bits)
 {

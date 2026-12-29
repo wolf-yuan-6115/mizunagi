@@ -59,8 +59,8 @@ void led_waveform_test()
                 };
                 const auto high = clocks(pulse.command), low = clocks(space.command);
                 assert(high == 34 || high == 94);
-                assert(high + low + 2 * led_spi_gap(LedTiming::normal) == 132);
-                assert(high + low + 2 * led_spi_gap(LedTiming::vu) == 154);
+                // 132 clocks at 105.6 MHz give 1.25 us per bit in every display mode.
+                assert(high + low + 2 * led_spi_gap == 132);
                 byte = 2 * byte + (high == 94);
             }
             const auto pixel = pixels[led];
@@ -90,30 +90,29 @@ void led_timing_test()
     assert(frames.ready(30, red)); // Both guards stay retired after another wrap.
 }
 
-void led_data_rate_test()
+void led_refresh_mode_test()
 {
     LedDisplay display(0);
-    const auto period = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
+    const auto timing = [&](unsigned now, DisplayLink link = streaming, DisplayButton button = none,
                             bool muted = false, std::uint8_t attenuation = 19) {
         display.update(now, link, button, attenuation, muted, 0x80000000u);
-        return 128 + 2 * led_spi_gap(display.timing());
+        return display.timing();
     };
 
-    // At 105.6 MHz, each bit occupies 132 or 154 clocks.
-    assert(period(0) == 132); // Boot sweep
-    assert(period(700) == 154);
-    assert(period(800, streaming, none, true) == 132);
-    assert(period(900) == 154);
-    period(1000, streaming, DisplayButton::volume, false, 17);
-    assert(period(1200, streaming, none, false, 17) == 132); // Volume overlay
-    assert(period(2700, streaming, none, false, 17) == 154);
-    assert(period(2800, streaming, mode) == 132);
-    assert(period(3800) == 132); // Volume mode
-    assert(period(3900, streaming, mode) == 132); // VU intro
-    assert(period(4900) == 154);
-    assert(period(5000, DisplayLink::idle) == 132);
-    assert(period(5100) == 154);
-    assert(period(5200, DisplayLink::off) == 132);
+    assert(timing(0) == LedTiming::normal); // Boot sweep
+    assert(timing(700) == LedTiming::vu);
+    assert(timing(800, streaming, none, true) == LedTiming::normal);
+    assert(timing(900) == LedTiming::vu);
+    timing(1000, streaming, DisplayButton::volume, false, 17);
+    assert(timing(1200, streaming, none, false, 17) == LedTiming::normal); // Volume overlay
+    assert(timing(2700, streaming, none, false, 17) == LedTiming::vu);
+    assert(timing(2800, streaming, mode) == LedTiming::normal);
+    assert(timing(3800) == LedTiming::normal); // Volume mode
+    assert(timing(3900, streaming, mode) == LedTiming::normal); // VU intro
+    assert(timing(4900) == LedTiming::vu);
+    assert(timing(5000, DisplayLink::idle) == LedTiming::normal);
+    assert(timing(5100) == LedTiming::vu);
+    assert(timing(5200, DisplayLink::off) == LedTiming::normal);
 }
 
 void led_retry_test()
@@ -495,7 +494,7 @@ void test_leds()
 {
     led_waveform_test();
     led_timing_test();
-    led_data_rate_test();
+    led_refresh_mode_test();
     led_retry_test();
     default_display_test();
     volume_display_test();

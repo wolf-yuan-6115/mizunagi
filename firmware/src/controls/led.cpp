@@ -61,7 +61,7 @@ void LedStrip::start(const LedFrame& frame, LedTiming timing)
     LPSPI2->CR = 0;
     LPSPI2->CFGR1 = LPSPI_CFGR1_MASTER_MASK;
     LPSPI2->CCR = LPSPI_CCR_SCKDIV(led_sck_divider - 2) | LPSPI_CCR_PCSSCK(led_pcs_setup - 1) |
-                  LPSPI_CCR_SCKPCS(led_pcs_hold - 1) | LPSPI_CCR_DBT(led_spi_gap(timing) - 2);
+                  LPSPI_CCR_SCKPCS(led_pcs_hold - 1) | LPSPI_CCR_DBT(led_spi_gap - 2);
     LPSPI2->FCR = LPSPI_FCR_TXWATER(8);
     LPSPI2->CR = LPSPI_CR_MEN_MASK;
 
